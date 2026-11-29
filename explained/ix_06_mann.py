@@ -131,20 +131,23 @@ def simulate_spin_docking() -> dict:
     # Critically damped PD gains for spin-up & phase synchronization before latch
     kp = 1.35          # s^-2 # approx
     kd = 2.0 * math.sqrt(kp) * 1.05  # s^-1 # approx
-    alpha_max = 1.05   # rad/s^2 max RCS roll angular acceleration # approx
+    alpha_max = 0.26   # rad/s^2 max RCS roll angular acceleration (spin-up takes ~30 s) # approx
+    omega_max = omega_target * 1.08  # never roll more than 8% faster than the Endurance # approx
 
     for i in range(n - 1):
         ti = t[i]
-        if ti < LATCH_TIME_S:
+        if ti + dt < LATCH_TIME_S - 1e-9:   # the step that lands on the latch time is already rigid
             # Endurance spins freely at 68 RPM; Ranger tracks angle and rate via PD control
             w_e = omega_target
             th_e = endurance_angle[i] + w_e * dt
 
-            err_th = endurance_angle[i] - ranger_angle[i]
+            # Only the clamp alignment matters, not how many turns the Ranger fell behind while
+            # spinning up, so the phase error is wrapped to (-pi, pi].
+            err_th = math.remainder(endurance_angle[i] - ranger_angle[i], 2.0 * math.pi)
             err_w = endurance_omega[i] - ranger_omega[i]
             alpha_cmd = np.clip(kp * err_th + kd * err_w, -alpha_max, alpha_max)
 
-            w_r = ranger_omega[i] + alpha_cmd * dt
+            w_r = min(ranger_omega[i] + alpha_cmd * dt, omega_max)
             th_r = ranger_angle[i] + ranger_omega[i] * dt + 0.5 * alpha_cmd * (dt**2)
         elif ti < DESPIN_TIME_S:
             # Rigidly latched: retro-thrusters despin the combined stack smoothly to 0 RPM
@@ -167,7 +170,7 @@ def simulate_spin_docking() -> dict:
 
     endurance_rpm = endurance_omega * 60.0 / (2.0 * math.pi)
     ranger_rpm = ranger_omega * 60.0 / (2.0 * math.pi)
-    error_deg = np.degrees(endurance_angle - ranger_angle)
+    error_deg = np.degrees(np.remainder(endurance_angle - ranger_angle + math.pi, 2.0 * math.pi) - math.pi)
 
     marks = {
         "match": float(MATCH_TIME_S),
@@ -290,7 +293,7 @@ def main() -> None:
     print(f"   Load at pilot seats     : {kin['pilot_g']:.1f} g at r = {kin['pilot_offset_m']:.1f} m off spin axis (approx)")
     print("")
     print("2. PD Spin-Synchronization & Docking Sequence:")
-    print("   Scenario                : CASE warns docking is not possible; Cooper replies it is necessary.")
+    print("   Scenario                : CASE judges the docking impossible; Cooper tries it anyway.")
     print(f"   Initial phase error     : {sim['error_deg'][0]:+.1f} deg, Ranger initial spin = {sim['ranger_rpm'][0]:.1f} RPM")
     print(f"   At match (t = {marks['match']:.0f} s)     : Ranger = {sim['ranger_rpm'][match_idx]:.2f} RPM, "
           f"|error| = {abs(sim['error_deg'][match_idx]):.4f} deg")

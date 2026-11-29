@@ -206,6 +206,8 @@ def build_events() -> list[dict]:
          "Mann cracks Cooper's helmet visor on the ice plains and admits he falsified the habitability telemetry.", True),
         ("kipp", t_kipp, "Romilly killed at KIPP", "KIPP blast",
          "Mann's booby-trapped archive in the dismantled robot KIPP detonates, killing Romilly.", True),
+        ("mann-dock", t_explosion - 300.0, "Mann docks without a secure seal", "Mann docks",
+         "Mann's craft latches on at the hub, but the docking lock does not seal. Cooper warns him not to open the hatch; he opens it anyway.", True),
         ("explosion", t_explosion, "Mann's docking attempt blows out the Endurance's airlock", "Airlock blast",
          "Mann overrides the imperfect docking interlock; explosive decompression rips the module apart and sets the Endurance spinning at 68 RPM.", True),
         ("spin-dock", t_spin_dock, "Cooper matches the 68 RPM spin and docks", "Spin dock",
@@ -251,7 +253,7 @@ def build_phases(events: list[dict]) -> tuple[list[dict], list[list[float]]]:
     end_tau = ev["depart-edmunds"] + 3600.0
 
     # Phases from SPEC.md: (id, name, tau_start, tau_end, scene, playback_s)
-    # Total playback = 30+30+30+20+70+25+60+50+40+35 = 390 s (6.5 min)
+    # Total playback = 30+30+30+20+70+25+90+50+40+35 = 420 s (7 min)
     phase_defs = [
         ("launch", "Launch and Endurance docking", 0.0, ev["depart-earth"], "launch", 30.0),
         ("to-saturn", "Two-year transfer to Saturn", ev["depart-earth"], ev["wormhole-enter"], "solar", 30.0),
@@ -259,7 +261,7 @@ def build_phases(events: list[dict]) -> tuple[list[dict], list[list[float]]]:
         ("gargantua", "Arrival at Gargantua & parking orbit", ev["wormhole-exit"], ev["miller-depart"], "gargantua", 20.0),
         ("miller", "Miller's planet excursion (1 h = 7 y)", ev["miller-depart"], ev["redock"], "miller", 70.0),
         ("return", "Romilly's 23-year wait & transit to Mann", ev["redock"], ev["mann-arrive"], "gargantua", 25.0),
-        ("mann", "Mann's planet & 68 RPM spin docking", ev["mann-arrive"], ev["slingshot-start"], "mann", 60.0),
+        ("mann", "Mann's planet & 68 RPM spin docking", ev["mann-arrive"], ev["slingshot-start"], "mann", 90.0),
         ("slingshot", "Gargantua slingshot & horizon plunge", ev["slingshot-start"], ev["horizon"], "slingshot", 50.0),
         ("tesseract", "Inside the tesseract & watch Morse", ev["horizon"], ev["rescue"], "tesseract", 40.0),
         ("station", "Cooper Station & reunion with Murph", ev["rescue"], end_tau, "station", 35.0),
@@ -294,29 +296,34 @@ def build_phases(events: list[dict]) -> tuple[list[dict], list[list[float]]]:
         # Phase 6: return (60d+2h, 25 s -> cumulative 205 s)
         (ev["choose-mann"], 190.0),
         (ev["mann-arrive"], 205.0),
-        # Phase 7: mann (~2.2d, 60 s -> cumulative 265 s)
-        (ev["mann-wake"], 213.0),
-        (ev["betrayal"], 223.0),
-        (ev["kipp"], 231.0),
-        (ev["explosion"], 240.0),
-        (ev["spin-dock"], 251.0),
-        (ev["escape"], 259.0),
-        (ev["slingshot-start"], 265.0),
-        # Phase 8: slingshot (~5.55h Cooper time, 50 s -> cumulative 315 s)
-        (ev["periapsis"], 285.0),
-        (ev["tars-detach"], 294.0),
-        (ev["cooper-detach"], 303.0),
-        (ev["horizon"], 315.0),
-        # Phase 9: tesseract (~1d+55m, 40 s -> cumulative 355 s)
-        (ev["tesseract"], 322.0),
-        (ev["watch"], 336.0),
-        (ev["tesseract-close"], 347.0),
-        (ev["rescue"], 355.0),
-        # Phase 10: station (~6d+1h, 35 s -> cumulative 390 s)
-        (ev["wake"], 367.0),
-        (ev["murph"], 379.0),
-        (ev["depart-edmunds"], 387.0),
-        (end_tau, 390.0),
+        # Phase 7: mann (~2.2d, 90 s -> cumulative 295 s); the docking sequence gets most of it
+        (ev["mann-wake"], 211.0),
+        (ev["betrayal"], 217.0),
+        (ev["kipp"], 222.0),
+        (ev["explosion"] - 3600.0, 225.0),    # Mann's approach to the Endurance begins
+        (ev["mann-dock"], 236.0),             # contact, bad seal
+        (ev["explosion"], 243.0),
+        (ev["explosion"] + 90.0, 251.0),      # the blast, spin-up and debris (slowed)
+        (ev["explosion"] + 0.7 * (ev["spin-dock"] - ev["explosion"]), 270.0),   # spin matched (ix_06 match mark)
+        (ev["spin-dock"], 280.0),
+        (ev["spin-dock"] + 0.39 * (ev["escape"] - ev["spin-dock"]), 287.0),     # despun
+        (ev["escape"], 292.0),
+        (ev["slingshot-start"], 295.0),
+        # Phase 8: slingshot (~5.55h Cooper time, 50 s -> cumulative 345 s)
+        (ev["periapsis"], 315.0),
+        (ev["tars-detach"], 324.0),
+        (ev["cooper-detach"], 333.0),
+        (ev["horizon"], 345.0),
+        # Phase 9: tesseract (~1d+55m, 40 s -> cumulative 385 s)
+        (ev["tesseract"], 352.0),
+        (ev["watch"], 366.0),
+        (ev["tesseract-close"], 377.0),
+        (ev["rescue"], 385.0),
+        # Phase 10: station (~6d+1h, 35 s -> cumulative 420 s)
+        (ev["wake"], 397.0),
+        (ev["murph"], 409.0),
+        (ev["depart-edmunds"], 417.0),
+        (end_tau, 420.0),
     ]
 
     timemap = [[round(tau, 1), round(play, 3)] for tau, play in knots]
@@ -527,7 +534,11 @@ def build_captions(events: list[dict]) -> list[dict]:
         (ev["mann-wake"] + 7200, "Murph", "Murph sends word that Professor Brand has died, and that he knew his Plan A could not work as it stood.", False),
         (ev["betrayal"], "Narration", "Mann attacks Cooper: he faked his data so someone would come for him.", False),
         (ev["kipp"], "Narration", "A booby trap in KIPP's data store explodes, killing Romilly. Mann flies for the Endurance.", False),
-        (ev["explosion"], "Narration", "Mann forces a bad docking; the airlock blows out and the Endurance spins out of control.", False),
+        (ev["explosion"] - 3000, "Narration", "Cooper and Brand race back up to the Endurance, far behind Mann.", True),
+        (ev["mann-dock"], "Narration", "Mann docks, but the lock won't seal. Cooper warns him not to open the hatch.", False),
+        (ev["explosion"], "Narration", "Mann opens the hatch anyway. The airlock blows out, killing him, and the Endurance spins out of control.", False),
+        (ev["explosion"] + 120, "Narration", "Spinning at about 68 RPM and missing two modules, the Endurance falls toward the planet's atmosphere.", True),
+        (ev["explosion"] + 330, "Narration", "Cooper rolls his craft to match the spin. Every turn of the Ranger piles on g-forces.", True),
         (ev["spin-dock"], "Narration", "Cooper matches the Endurance's spin, about 68 RPM, and docks.", False),
         (ev["escape"], "Narration", "Thrusters stop the spin, and engines pull the Endurance clear of Mann's planet.", True),
         (ev["slingshot-start"], "Narration", "Short of fuel, Cooper plans to slingshot around Gargantua, which will cost 51 years on Earth.", False),
