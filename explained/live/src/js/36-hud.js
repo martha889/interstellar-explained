@@ -49,8 +49,8 @@
       slingshot: {
         color: "amber",
         series: [
-          { key: "r_rg", label: "RADIUS", unit: "r_g", dec: 4 },
-          { key: "dil", label: "DILATION", unit: "×", dec: 0 }
+          { key: "logx", label: "HEIGHT LOG(r−1)", unit: "", dec: 2 },
+          { key: "logdil", label: "LOG dt/dτ", unit: "", dec: 2 }
         ]
       },
       tesseract: {

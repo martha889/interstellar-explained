@@ -1,775 +1,297 @@
   // ---------- Scene: slingshot (46-slingshot.js) ----------
-  var s46_prevTau = null;
-  var s46_gargCache = {};
+  // The slingshot around Gargantua (ix_07). Act 1: the Endurance dives from its parking orbit toward
+  // the horizon. Act 2: it skims just outside the critical orbit, where one hour costs seven years on
+  // Earth; TARS's craft and then Cooper's detach, so the Endurance can climb out with less mass.
+  // Act 3: the camera stays with Cooper as he falls to the horizon (ix_07 cooper_plunge).
+  //
+  // Gargantua is drawn as a thin accretion disk seen nearly edge-on, lensed over the top and under the
+  // bottom of the shadow, with Doppler beaming (the approaching side brighter), which the film's render
+  // left out. The image is an approximation built once per pixel, not a ray trace. Depth follows the
+  // module's smooth-dive model; sizes on screen are not to scale.
 
-  function s46_crossed(tEv, tau, prevTau) {
-    if (!state.playing || prevTau === null || tEv == null) return false;
-    var dp = tauToPlay(tau) - tauToPlay(prevTau);
-    return prevTau < tEv && tau >= tEv && dp > 0 && dp < 0.85 * (state.speed || 1);
+  var s46_disk = null;
+  var s46_LOGX0 = Math.log(98.2) / Math.LN10;          // parking orbit, x = r/r_g - 1
+  var s46_LOGXP = Math.log(3.7636e-5) / Math.LN10;     // periapsis (Miller depth)
+
+  function s46_emis(rho, cphi, rin, rout) {
+    if (rho < rin || rho > rout) return 0;
+    var edgeIn = Math.min(1, (rho - rin) / 0.18), edgeOut = Math.min(1, (rout - rho) / 1.3);
+    var base = Math.pow(rin / rho, 2.2) * edgeIn * edgeOut;
+    var streak = 0.72 + 0.28 * Math.sin(rho * 17 + 4 * Math.sin(rho * 3.1));
+    var dop = 1 - 0.42 * cphi * Math.sqrt(rin / rho);   // cphi < 0: approaching side, brighter
+    return base * streak * dop * dop * dop * 1.5;
   }
 
-  function s46_rVisFromX(xOff, xHoriz, xPeri, xPark) {
-    var R_HORIZ = 8.2, R_PERI = 18.0, R_PARK = 48.0;
-    var safeX = Math.max(xHoriz * 0.95, xOff);
-    if (safeX >= xPeri) {
-      var uOut = (Math.log(safeX) - Math.log(xPeri)) / Math.max(1e-9, Math.log(xPark) - Math.log(xPeri));
-      return R_PERI + (R_PARK - R_PERI) * Math.max(0, Math.min(1.08, uOut));
+  // Two layers: back (far side of the disk and its lensed images) and front (near side of the disk).
+  function s46_buildDisk() {
+    if (s46_disk) return s46_disk;
+    var Wd = 1280, Hd = 640, Rs = 112, cx = Wd / 2, cy = Hd / 2;
+    var cosI = 0.12, rin = 1.35, rout = 5.4;
+    function mk() { var c = document.createElement("canvas"); c.width = Wd; c.height = Hd; return c; }
+    var back = mk(), front = mk();
+    var bctx = back.getContext("2d"), fctx = front.getContext("2d");
+    var bi = bctx.createImageData(Wd, Hd), fi = fctx.createImageData(Wd, Hd), bd = bi.data, fd = fi.data;
+    function put(d, o, I) {
+      if (I <= 0.003) return;
+      var t = Math.min(1.6, I);
+      d[o] = 255 * Math.min(1, 0.55 + t * 0.9);
+      d[o + 1] = 255 * Math.min(1, 0.22 + t * 0.78);
+      d[o + 2] = 255 * Math.min(1, 0.05 + t * 0.62);
+      d[o + 3] = 255 * Math.min(1, I * 1.5);
     }
-    var uIn = (Math.log(safeX) - Math.log(xHoriz)) / Math.max(1e-9, Math.log(xPeri) - Math.log(xHoriz));
-    return R_HORIZ + (R_PERI - R_HORIZ) * Math.max(0, Math.min(1, uIn));
-  }
-
-  function s46_ensureMeta(tr) {
-    if (tr._s46Meta) return tr._s46Meta;
-    var pl = tr.cooper_plunge || {};
-    var xPeri = Math.max(1e-7, (tr.r_periapsis_rg || 1.0000376) - 1);
-    var xPark = Math.max(1.0, (tr.r_parking_rg || 99.1767) - 1);
-    var xHoriz = pl.x_horizon_rg || 1.61245e-7;
-
-    var marks = tr.marks || {};
-    var tStart = marks.slingshot_start || (EV["slingshot-start"] && EV["slingshot-start"].tau) || tr.tau[0];
-    var tPeri = marks.periapsis || (EV.periapsis && EV.periapsis.tau) || tStart;
-    var tTars = marks.tars_detach || (EV["tars-detach"] && EV["tars-detach"].tau) || tPeri;
-    var tCoop = marks.cooper_detach || (EV["cooper-detach"] && EV["cooper-detach"].tau) || tTars;
-    var tHoriz = marks.horizon || (EV.horizon && EV.horizon.tau) || tr.tau[tr.tau.length - 1];
-
-    var ptPeri = sampleTrack(tr.tau, [["x", tr.x], ["y", tr.y], ["phi", tr.phi], ["xOff", tr.x_offset_rg]], tPeri);
-    var ptTars = sampleTrack(tr.tau, [["x", tr.x], ["y", tr.y], ["phi", tr.phi], ["xOff", tr.x_offset_rg]], tTars);
-    var ptCoop = sampleTrack(tr.tau, [["x", tr.x], ["y", tr.y], ["phi", tr.phi], ["xOff", tr.x_offset_rg]], tCoop);
-
-    // Precompute Cooper's Kerr horizon plunge polyline in log(r/r_g - 1) space from cooper_plunge track
-    var plTau = pl.tau || [tCoop, tHoriz];
-    var plXOff = pl.x_offset_rg || [xPeri, xHoriz];
-    var plVc = pl.v_radial_c || [0.000116, 0.000081];
-    var plTRel = pl.t_rel_s || [0, 187.2];
-    var nPl = plTau.length;
-    var plX = new Array(nPl);
-    var plY = new Array(nPl);
-    var plRVis = new Array(nPl);
-    var plPhi = new Array(nPl);
-    var phi0 = isFinite(ptCoop.phi) ? ptCoop.phi : 0.142;
-
-    for (var i = 0; i < nPl; i++) {
-      var u = nPl > 1 ? i / (nPl - 1) : 1;
-      var rv = s46_rVisFromX(plXOff[i], xHoriz, xPeri, xPark);
-      // Prograde frame-dragging sweeps plunging trajectory counter-clockwise toward horizon r_+
-      var ph = phi0 + (0.92 * Math.pow(u, 1.15));
-      plRVis[i] = rv;
-      plPhi[i] = ph;
-      plX[i] = rv * Math.cos(ph);
-      plY[i] = rv * Math.sin(ph);
+    for (var py = 0; py < Hd; py++) {
+      var Y = (py - cy) / Rs;
+      for (var px = 0; px < Wd; px++) {
+        var X = (px - cx) / Rs, o = (py * Wd + px) * 4;
+        var R = Math.sqrt(X * X + Y * Y);
+        var rho = Math.sqrt(X * X + (Y / cosI) * (Y / cosI));
+        var Id = s46_emis(rho, X / Math.max(rho, 1e-6), rin, rout);
+        var Ib = 0;
+        if (Y <= 0) Ib = Id;                                   // far half, direct image
+        if (R > 1.0) {
+          var ca = -Y / R;                                     // 1 at the top, -1 at the bottom
+          var q = (R - 1.04) / (0.95 + 0.45 * Math.max(0, ca));
+          if (q > 0 && q < 1 && ca > -0.08) Ib += s46_emis(rin + q * (rout - rin), X / R, rin, rout) * Math.pow(ca + 0.08, 0.35) * 0.95;
+          var q2 = (R - 1.008) / 0.17;
+          if (q2 > 0 && q2 < 1 && ca < 0) Ib += s46_emis(rin + q2 * (rout - rin) * 0.55, X / R, rin, rout) * Math.pow(-ca, 0.6) * 0.55;
+        }
+        put(bd, o, Ib);
+        if (Y > 0) put(fd, o, Id);
+      }
     }
-
-    // Precompute TARS Lander 1 inward spiral polyline from tars-detach to horizon
-    var nTars = 64;
-    var tarsTau = new Array(nTars);
-    var tarsX = new Array(nTars);
-    var tarsY = new Array(nTars);
-    var phiT0 = isFinite(ptTars.phi) ? ptTars.phi : 0.064;
-    var tTarsEnd = tCoop + (tHoriz - tCoop) * 0.65;
-    for (var j = 0; j < nTars; j++) {
-      var ut = j / (nTars - 1);
-      tarsTau[j] = tTars + ut * (tTarsEnd - tTars);
-      var xOffT = xPeri * Math.pow(xHoriz / xPeri, Math.pow(ut, 1.18));
-      var rvT = s46_rVisFromX(xOffT, xHoriz, xPeri, xPark);
-      var phT = phiT0 - 0.12 * Math.sin(ut * Math.PI) + 0.78 * Math.pow(ut, 1.1);
-      tarsX[j] = rvT * Math.cos(phT);
-      tarsY[j] = rvT * Math.sin(phT);
+    bctx.putImageData(bi, 0, 0);
+    fctx.putImageData(fi, 0, 0);
+    function bloom(src) {   // soft glow under the sharp layer
+      var c = mk(), g = c.getContext("2d");
+      g.filter = "blur(7px)"; g.globalAlpha = 0.9; g.drawImage(src, 0, 0);
+      g.filter = "none"; g.globalAlpha = 1; g.globalCompositeOperation = "lighter"; g.drawImage(src, 0, 0);
+      return c;
     }
-
-    var clkStart = sampleClock(tStart);
-    var tEarthStart = (clkStart && clkStart.t !== null) ? clkStart.t : 0;
-
-    tr._s46Meta = {
-      xHoriz: xHoriz,
-      xPeri: xPeri,
-      xPark: xPark,
-      tStart: tStart,
-      tPeri: tPeri,
-      tTars: tTars,
-      tCoop: tCoop,
-      tHoriz: tHoriz,
-      tTarsEnd: tTarsEnd,
-      ptPeri: ptPeri,
-      ptTars: ptTars,
-      ptCoop: ptCoop,
-      plTau: plTau,
-      plXOff: plXOff,
-      plVc: plVc,
-      plTRel: plTRel,
-      plX: plX,
-      plY: plY,
-      plRVis: plRVis,
-      plPhi: plPhi,
-      tarsTau: tarsTau,
-      tarsX: tarsX,
-      tarsY: tarsY,
-      tEarthStart: tEarthStart
-    };
-    return tr._s46Meta;
+    s46_disk = { back: bloom(back), front: bloom(front), Rs: Rs, W: Wd, H: Hd };
+    return s46_disk;
   }
 
-  function s46_getGargSprite(rHorizPx, dpr) {
-    var bucket = rHorizPx < 24 ? 22 : rHorizPx < 36 ? 32 : rHorizPx < 52 ? 46 : rHorizPx < 72 ? 64 : 88;
-    var key = bucket + ":" + dpr;
-    if (s46_gargCache[key]) return s46_gargCache[key];
-
-    var padFactor = 3.2;
-    var R = Math.round(bucket * dpr);
-    var half = Math.ceil(R * padFactor);
-    var size = half * 2;
-    var c = document.createElement("canvas");
-    c.width = size;
-    c.height = size;
-    var g = c.getContext("2d");
-
-    // 1. Wide ambient relativistic halo
-    var amb = g.createRadialGradient(half, half, R * 0.7, half, half, R * 3.05);
-    amb.addColorStop(0, "rgba(255, 215, 130, 0.34)");
-    amb.addColorStop(0.32, "rgba(242, 165, 55, 0.22)");
-    amb.addColorStop(0.64, "rgba(195, 78, 22, 0.08)");
-    amb.addColorStop(1, "rgba(0, 0, 0, 0)");
-    g.fillStyle = amb;
-    g.beginPath();
-    g.arc(half, half, R * 3.05, 0, Math.PI * 2);
-    g.fill();
-
-    // 2. Back-side gravitational lensed disk arches (over top and under bottom of shadow)
-    g.save();
-    g.translate(half, half);
-    g.rotate(-0.16);
-
-    // Upper lensed arch
-    var ug = g.createRadialGradient(0, -R * 0.12, R * 0.82, 0, -R * 0.18, R * 1.62);
-    ug.addColorStop(0, "rgba(255, 238, 192, 0.85)");
-    ug.addColorStop(0.35, "rgba(242, 177, 60, 0.55)");
-    ug.addColorStop(0.75, "rgba(205, 88, 24, 0.16)");
-    ug.addColorStop(1, "rgba(0, 0, 0, 0)");
-    g.strokeStyle = ug;
-    g.lineWidth = R * 0.38;
-    g.beginPath();
-    g.ellipse(0, 0, R * 1.38, R * 1.18, 0, Math.PI * 1.06, Math.PI * 1.94);
-    g.stroke();
-
-    // Lower lensed arch
-    var lg = g.createRadialGradient(0, R * 0.12, R * 0.82, 0, R * 0.18, R * 1.56);
-    lg.addColorStop(0, "rgba(255, 226, 172, 0.68)");
-    lg.addColorStop(0.4, "rgba(235, 155, 48, 0.42)");
-    lg.addColorStop(0.8, "rgba(190, 75, 20, 0.12)");
-    lg.addColorStop(1, "rgba(0, 0, 0, 0)");
-    g.strokeStyle = lg;
-    g.lineWidth = R * 0.30;
-    g.beginPath();
-    g.ellipse(0, 0, R * 1.34, R * 1.10, 0, Math.PI * 0.08, Math.PI * 0.92);
-    g.stroke();
-
-    // 3. Equatorial thin accretion disk (back half)
-    var dg = g.createLinearGradient(-R * 2.5, 0, R * 2.5, 0);
-    dg.addColorStop(0, "rgba(215, 92, 26, 0.18)");
-    dg.addColorStop(0.24, "rgba(242, 177, 60, 0.72)");
-    dg.addColorStop(0.5, "rgba(255, 244, 214, 0.92)");
-    dg.addColorStop(0.78, "rgba(255, 210, 125, 0.85)");
-    dg.addColorStop(1, "rgba(235, 130, 38, 0.22)");
-
-    g.strokeStyle = dg;
-    g.lineWidth = R * 0.26;
-    g.beginPath();
-    g.ellipse(0, 0, R * 2.25, R * 0.44, 0, Math.PI, Math.PI * 2);
-    g.stroke();
-
-    // 4. Event horizon black shadow disc (r_+)
-    g.fillStyle = "#030509";
-    g.beginPath();
-    g.arc(0, 0, R, 0, Math.PI * 2);
-    g.fill();
-
-    // Razor-sharp inner photon ring
-    var prg = g.createLinearGradient(-R, -R * 0.5, R, R * 0.5);
-    prg.addColorStop(0, "rgba(242, 165, 55, 0.72)");
-    prg.addColorStop(0.5, "rgba(255, 248, 224, 0.96)");
-    prg.addColorStop(1, "rgba(255, 208, 120, 0.88)");
-    g.strokeStyle = prg;
-    g.lineWidth = Math.max(1.4, R * 0.055);
-    g.beginPath();
-    g.arc(0, 0, R * 1.01, 0, Math.PI * 2);
-    g.stroke();
-
-    // 5. Equatorial thin accretion disk (front half crossing in front of shadow)
-    g.strokeStyle = dg;
-    g.lineWidth = R * 0.28;
-    g.beginPath();
-    g.ellipse(0, 0, R * 2.28, R * 0.44, 0, 0, Math.PI);
-    g.stroke();
-
-    g.strokeStyle = "rgba(255, 250, 232, 0.85)";
-    g.lineWidth = Math.max(1.2, R * 0.075);
-    g.beginPath();
-    g.ellipse(0, 0, R * 2.16, R * 0.39, 0, 0.08 * Math.PI, 0.92 * Math.PI);
-    g.stroke();
-
-    g.restore();
-
-    var item = { canvas: c, padFactor: padFactor };
-    s46_gargCache[key] = item;
-    return item;
-  }
-
-  function s46_pillCallout(ax, ay, lx, ly, txt, subTxt, color, align, highlight) {
+  // Gargantua at screen centre (gx, gy) with shadow radius rs (px), tilted by `tilt` radians.
+  function s46_gargantua(gx, gy, rs, tilt, glow) {
+    var dk = s46_buildDisk(), k = rs / dk.Rs, ga = glow == null ? 1 : glow;
     ctx.save();
-    var al = align || "left";
-    ctx.font = "600 11.5px Barlow Condensed, Arial Narrow, sans-serif";
-    var up = txt.toUpperCase();
-    var tw1 = ctx.measureText(up).width;
-    var tw2 = 0;
-    if (subTxt) {
-      ctx.font = "400 10px IBM Plex Mono, monospace";
-      tw2 = ctx.measureText(subTxt).width;
-    }
-    var tw = Math.max(tw1, tw2);
-    var padX = 6;
-    var bh = subTxt ? 27 : 16;
-    var bw = tw + padX * 2;
-    var bx = al === "right" ? lx - tw - padX : al === "center" ? lx - tw * 0.5 - padX : lx - padX;
-    var by = ly - 12;
-
-    // Leader line from anchor (ax, ay) to pill edge
-    var edgeX = al === "right" ? bx + bw : al === "center" ? bx + bw * 0.5 : bx;
-    var edgeY = by + bh * 0.5;
-    if (Math.hypot(edgeX - ax, edgeY - ay) > 6) {
-      ctx.strokeStyle = color;
-      ctx.globalAlpha = highlight ? 0.72 : 0.40;
-      ctx.lineWidth = highlight ? 1.3 : 1.0;
-      ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(edgeX, edgeY);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = highlight ? "rgba(14, 20, 31, 0.92)" : "rgba(10, 15, 24, 0.82)";
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 3.5);
-    else ctx.rect(bx, by, bw, bh);
-    ctx.fill();
-
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = highlight ? 0.75 : 0.35;
-    ctx.lineWidth = highlight ? 1.3 : 1.0;
-    ctx.stroke();
+    var halo = ctx.createRadialGradient(gx, gy, rs * 0.9, gx, gy, rs * 6);
+    halo.addColorStop(0, "rgba(255,190,120,0.16)"); halo.addColorStop(1, "rgba(255,190,120,0)");
+    ctx.fillStyle = halo; ctx.fillRect(0, 0, W, H);
+    ctx.translate(gx, gy); ctx.rotate(tilt);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = ga;
+    ctx.drawImage(dk.back, -dk.W / 2 * k, -dk.H / 2 * k, dk.W * k, dk.H * k);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#000";
+    ctx.beginPath(); ctx.arc(0, 0, rs, 0, Math.PI * 2); ctx.fill();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = "rgba(255,226,180,0.85)"; ctx.lineWidth = Math.max(1, rs * 0.012);
+    ctx.beginPath(); ctx.arc(0, 0, rs * 1.012, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = ga;
+    ctx.drawImage(dk.front, -dk.W / 2 * k, -dk.H / 2 * k, dk.W * k, dk.H * k);
     ctx.restore();
+  }
 
-    text(up, lx, ly, {
-      size: 11.5,
-      weight: 600,
-      color: color,
-      font: "Barlow Condensed, Arial Narrow, sans-serif",
-      align: al
-    });
-    if (subTxt) {
-      text(subTxt, lx, ly + 11.5, {
-        size: 10,
-        weight: 400,
-        color: C.muted,
-        font: "IBM Plex Mono, monospace",
-        align: al
-      });
+  // Dark scrims so text stays readable over the bright disk.
+  function s46_scrims(k) {
+    if (k <= 0) return;
+    ctx.save();
+    var g = ctx.createLinearGradient(0, 0, 0, 150);
+    g.addColorStop(0, "rgba(9,12,19," + (0.82 * k).toFixed(3) + ")"); g.addColorStop(1, "rgba(9,12,19,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, 150);
+    var g2 = ctx.createLinearGradient(W - 200, 0, W, 0);
+    g2.addColorStop(0, "rgba(9,12,19,0)"); g2.addColorStop(1, "rgba(9,12,19," + (0.7 * k).toFixed(3) + ")");
+    ctx.fillStyle = g2; ctx.fillRect(W - 200, 0, 200, H);
+    ctx.restore();
+  }
+
+  // Streaks rushing past: the Endurance is moving at a good fraction of light speed here.
+  function s46_streaks(k, now) {
+    if (k <= 0.05 || reduceMotion) return;
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,236,210,1)";
+    for (var i = 0; i < 46; i++) {
+      var sp = 0.4 + ((i * 0.618) % 1) * 1.2, y = ((i * 97.3) % 1) * H * 0.62 + H * 0.04;
+      var x = W - ((now * 0.9 * sp * k + i * 173) % (W + 300)), len = 40 + 140 * sp * k;
+      ctx.globalAlpha = 0.1 + 0.22 * k * ((i % 5) / 5); ctx.lineWidth = 0.8 + (i % 3) * 0.4;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y + len * 0.03); ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  function s46_depthGauge(logx, approxLabel) {
+    var x = W - 30, y0 = 150, y1 = H - 150;
+    if (y1 - y0 < 120) return;
+    var lo = -7, hi = 2.1;
+    var Y = function (lx) { return y0 + (hi - lx) / (hi - lo) * (y1 - y0); };
+    ctx.save();
+    ctx.strokeStyle = C.line; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+    var g = ctx.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, "rgba(108,195,255,0.7)"); g.addColorStop(0.7, "rgba(242,177,60,0.8)"); g.addColorStop(1, "rgba(255,90,79,0.9)");
+    ctx.strokeStyle = g; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+    ctx.restore();
+    [[Math.log(98.18) / Math.LN10, "PARKING ORBIT 99 r_g", C.ice], [Math.log(39) / Math.LN10, "MANN'S ORBIT (APPROX)", C.muted],
+     [s46_LOGXP, "MILLER DEPTH · 1 h = 7 y", C.amber], [Math.log(1.612e-7) / Math.LN10, "HORIZON r₊", C.alarm]].forEach(function (mk) {
+      var yy = Y(mk[0]);
+      ctx.fillStyle = mk[2]; ctx.fillRect(x - 5, yy - 0.5, 10, 1.5);
+      text(mk[1], x - 9, yy + 3.5, { size: 9.5, weight: 600, color: mk[2], align: "right", font: "Barlow Condensed, sans-serif" });
+    });
+    var cy = Y(Math.max(lo, Math.min(hi, logx)));
+    FX.glowDot(x, cy, 4, approxLabel === "cooper" ? C.alarm : C.amber);
+    text("DEPTH  log(r/r_g − 1)", x + 6, y0 - 10, { size: 9.5, weight: 600, color: C.muted, align: "right", font: "Barlow Condensed, sans-serif" });
+  }
+
+  function s46_fmtKm(xRg) {
+    var km = xRg * 1.4767e8;
+    return km >= 1e6 ? (km / 1e6).toFixed(1) + " million km" : km >= 10 ? Math.round(km).toLocaleString("en-US") + " km" : km.toFixed(2) + " km";
+  }
+
+  function s46_costPanel(tauNow, t0Earth, dil, accent, cooperFall) {
+    var cl = sampleClock(tauNow);
+    var pw = Math.min(270, W * 0.42), x0 = 14, y0 = H - 140;
+    skyInset(x0, y0, pw, 126, "Cost in Earth time");
+    var dy = cl.t != null ? (cl.t - t0Earth) / YEAR_S : null;
+    var big = dy != null ? "+" + dy.toFixed(2) : "→ ∞";
+    text(big, x0 + 10, y0 + 54, { size: 30, weight: 600, color: accent, font: "IBM Plex Mono, monospace" });
+    ctx.font = "600 30px IBM Plex Mono, monospace";
+    var bw = ctx.measureText(big).width;
+    text("years on Earth", x0 + 18 + bw, y0 + 40, { size: 10.5, color: C.muted });
+    text("since the dive began", x0 + 18 + bw, y0 + 53, { size: 10.5, color: C.muted });
+    s45_bar(x0 + 10, y0 + 76, pw - 20, cooperFall ? "BRAND'S FULL PASS ENDS AT +51 YEARS" : "THE ENDURANCE'S FULL PASS COSTS 51 YEARS", dy == null ? 51 : dy, 51, dy == null ? "beyond 51 y" : dy.toFixed(1) + " / 51 y", accent);
+    var murph = cl.t != null ? 10 + cl.t / YEAR_S : null;
+    if (cooperFall && murph == null) {
+      text("SEEN FROM FAR AWAY, COOPER NEVER QUITE CROSSES", x0 + 10, y0 + 102, { size: 10, weight: 600, color: C.alarm, font: "Barlow Condensed, sans-serif" });
+    } else {
+      text("MURPH ON EARTH", x0 + 10, y0 + 102, { size: 10, weight: 600, color: C.muted, font: "Barlow Condensed, sans-serif" });
+      text(murph != null ? murph.toFixed(1) + " y old" : "—", x0 + pw - 10, y0 + 102, { size: 12, color: C.ice, align: "right", font: "IBM Plex Mono, monospace" });
+    }
+    var perMin = dil ? dil * 60 / 86400 : 0;
+    text("1 MIN HERE =", x0 + 10, y0 + 118, { size: 10, weight: 600, color: C.muted, font: "Barlow Condensed, sans-serif" });
+    text(perMin >= 365.25 ? Math.round(perMin / 365.25).toLocaleString("en-US") + " years on Earth" : perMin >= 1 ? perMin.toFixed(1) + " days on Earth" : (dil ? (dil * 60).toFixed(0) + " s on Earth" : "no limit"), x0 + pw - 10, y0 + 118, { size: 12, color: accent, align: "right", font: "IBM Plex Mono, monospace" });
   }
 
   SCENES.slingshot = function (tau, dt) {
-    var tr = (T && T.slingshot) || {};
-    drawStars();
+    var tr = T.slingshot, pl = tr.cooper_plunge, mb = tr.mass_drop_boost || {};
+    var tS = EV["slingshot-start"].tau, tP = EV.periapsis.tau, tT = EV["tars-detach"].tau, tC = EV["cooper-detach"].tau, tH = EV.horizon.tau;
+    var m = Math.min(W, H), now = performance.now();
+    var t0Earth = sampleClock(tS).t || 0;
+    var act = tau < tP - 1200 ? 1 : tau < tC ? 2 : 3;
 
-    if (!tr.tau || !tr.x || !tr.y || tr.tau.length < 2) {
-      body(W * 0.5, H * 0.5, 48, C.amber, "Gargantua");
-      return;
-    }
-
-    var meta = s46_ensureMeta(tr);
-    var s = sampleTrack(
-      tr.tau,
-      [
-        ["x", tr.x],
-        ["y", tr.y],
-        ["r_rg", tr.r_rg],
-        ["xOff", tr.x_offset_rg],
-        ["phi", tr.phi],
-        ["dil", tr.dil],
-        ["tEarthY", tr.t_earth_y]
-      ],
-      tau
-    );
-
-    // Camera smoothly frames the dive, zooming in around periapsis, detach, and Cooper's horizon plunge
-    var inSkimWindow = tau >= meta.tPeri - 1800 && tau <= meta.tHoriz + 10;
-    var uZoom = 0;
-    if (tau >= meta.tPeri - 2800) {
-      uZoom = Math.max(0, Math.min(1, (tau - (meta.tPeri - 2800)) / 2200));
-      uZoom = uZoom * uZoom * (3 - 2 * uZoom);
-    }
-    var wideSpan = W < 540 ? 118 : 108;
-    var closeSpan = W < 540 ? 84 : 74;
-    var tgt = {
-      cx: -1 * (1 - uZoom) + 5.5 * uZoom,
-      cy: 0 * (1 - uZoom) + 1.5 * uZoom,
-      span: wideSpan * (1 - uZoom) + closeSpan * uZoom
-    };
-    var v = smooth(tgt, "slingshot", dt);
-    var M = mapXf(v);
-
-    var gx = M.X(0), gy = M.Y(0);
-    var rHorizPx = 8.2 * M.s;
-    var rPeriPx = 18.0 * M.s;
-
-    // 1. Concentric logarithmic (r/r_g - 1) reference rings & radial log-scale gauge on the open -x side
-    var logRings = [
-      { xOff: meta.xHoriz, rVis: 8.2, lbl: "1.6e-7", tag: "HORIZON r_+", col: C.alarm, dash: [2, 3], alpha: 0.75 },
-      { xOff: 1e-6, rVis: s46_rVisFromX(1e-6, meta.xHoriz, meta.xPeri, meta.xPark), lbl: "10⁻⁶", col: C.line, dash: [2, 4], alpha: 0.36 },
-      { xOff: meta.xPeri, rVis: 18.0, lbl: "3.8×10⁻⁵", tag: "PERIAPSIS / ISCO", col: C.amber, dash: [4, 4], alpha: 0.62 },
-      { xOff: 1e-3, rVis: s46_rVisFromX(1e-3, meta.xHoriz, meta.xPeri, meta.xPark), lbl: "10⁻³", col: C.line, dash: [3, 5], alpha: 0.34 },
-      { xOff: 1e-1, rVis: s46_rVisFromX(1e-1, meta.xHoriz, meta.xPeri, meta.xPark), lbl: "10⁻¹", col: C.line, dash: [3, 5], alpha: 0.30 },
-      { xOff: 1.0, rVis: s46_rVisFromX(1.0, meta.xHoriz, meta.xPeri, meta.xPark), lbl: "1 r_g", col: C.line, dash: [3, 5], alpha: 0.30 },
-      { xOff: meta.xPark, rVis: 48.0, lbl: "98.2 r_g", tag: "PARKING 99.2 r_g", col: C.ice, dash: [4, 6], alpha: 0.26 }
-    ];
-
-    ctx.save();
-    for (var ri = 0; ri < logRings.length; ri++) {
-      var rk = logRings[ri];
-      var rpx = rk.rVis * M.s;
-      ctx.strokeStyle = rk.col;
-      ctx.globalAlpha = rk.alpha;
-      ctx.lineWidth = (ri === 0 || ri === 2) ? 1.25 : 1.0;
-      ctx.setLineDash(rk.dash);
-      ctx.beginPath();
-      ctx.arc(gx, gy, rpx, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-
-    // Radial log-scale ruler along the negative X axis (phi = pi, completely clear of the orbit on +x)
-    var maxGaugeR = 48.0 * M.s;
-    var gxLeft = Math.max(18, gx - maxGaugeR);
-    if (gx - rHorizPx - 24 > gxLeft) {
-      ctx.strokeStyle = C.muted;
-      ctx.globalAlpha = 0.45;
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(gx - rHorizPx, gy);
-      ctx.lineTo(gxLeft, gy);
-      ctx.stroke();
-
-      for (var ti = 0; ti < logRings.length; ti++) {
-        var trk = logRings[ti];
-        var tx = gx - trk.rVis * M.s;
-        if (tx < 20 || tx > gx - rHorizPx + 2) continue;
-        ctx.strokeStyle = trk.col === C.line ? C.muted : trk.col;
-        ctx.globalAlpha = 0.72;
-        ctx.beginPath();
-        ctx.moveTo(tx, gy - 4);
-        ctx.lineTo(tx, gy + 4);
-        ctx.stroke();
-
-        // Stagger tick labels above/below the axis ray so they never touch
-        var isAbove = (ti % 2 === 0);
-        var ty = isAbove ? (gy - 7) : (gy + 14);
-        text(trk.lbl, tx, ty, {
-          size: 9.5,
-          weight: (ti === 0 || ti === 2) ? 600 : 400,
-          color: trk.col === C.line ? C.muted : trk.col,
-          font: "IBM Plex Mono, monospace",
-          align: "center"
-        });
-      }
-      var axisTitleX = Math.max(16, Math.min(gx - rPeriPx - 10, (gxLeft + gx - rHorizPx) * 0.5));
-      text("LOG SCALE: x = r/r_g − 1", axisTitleX, gy - 21, {
-        size: 10,
-        weight: 600,
-        color: C.amber,
-        font: "Barlow Condensed, Arial Narrow, sans-serif",
-        align: "center"
-      });
-    }
-    ctx.restore();
-
-    // 2. Gargantua close-up (cached lensed thin accretion disk + event horizon shadow + photon ring)
-    var gSp = s46_getGargSprite(rHorizPx, DPR);
-    var drawHalf = rHorizPx * gSp.padFactor;
-    ctx.drawImage(gSp.canvas, gx - drawHalf, gy - drawHalf, drawHalf * 2, drawHalf * 2);
-
-    // Subtle animated prograde frame-dragging swirl arcs outside r_+ when motion is enabled
-    if (!reduceMotion) {
-      var spinPh = (state.playing ? performance.now() * 0.0016 : tau * 0.02);
-      ctx.save();
-      ctx.strokeStyle = C.amber;
-      for (var si = 0; si < 4; si++) {
-        var sAng = spinPh + si * Math.PI * 0.5;
-        var sR = rHorizPx * (1.18 + (si % 2) * 0.14);
-        ctx.globalAlpha = 0.24;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(gx, gy, sR, sAng, sAng + 0.65);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    label("GARGANTUA (r_+ = 1 + 1.6×10⁻⁷ r_g)", gx, gy + rHorizPx * 1.48 + 14, C.amber, "center");
-
-    // 3. Trajectory paths: Endurance dive & climb-out, TARS inward spiral, Cooper's Kerr horizon plunge
-    // Full Endurance pass dashed reference
-    polyline(tr.x, tr.y, M.X, M.Y, 0, tr.x.length - 1, C.amber, 1.2, [4, 5], 0.30);
-
-    // Cooper's plunge reference path (faint dashed before cooper-detach, active after)
-    var hasPlunge = meta.plX && meta.plX.length > 1;
-    if (hasPlunge) {
-      polyline(
-        meta.plX,
-        meta.plY,
-        M.X,
-        M.Y,
-        0,
-        meta.plX.length - 1,
-        C.ice,
-        tau >= meta.tCoop ? 1.4 : 1.1,
-        [3, 4],
-        tau >= meta.tCoop ? 0.48 : 0.24
-      );
-    }
-
-    // Active Endurance comet trail
-    FX.trail(tr.x, tr.y, M.X, M.Y, 0, s.i, s.f, C.amber, {
-      width: 2.5,
-      tail: 52,
-      baseAlpha: 0.30
-    });
-
-    // 4. One-shot event pings / flashes / shakes during playback + deterministic recent-event rings
-    var nowPlay = tauToPlay(tau);
-    var evChecks = [
-      { id: "periapsis", t: meta.tPeri, pt: meta.ptPeri, col: C.amber, flash: 0.14, shake: 3.2 },
-      { id: "tars-detach", t: meta.tTars, pt: meta.ptTars, col: C.amber, flash: 0.12, shake: 2.8 },
-      { id: "cooper-detach", t: meta.tCoop, pt: meta.ptCoop, col: C.ice, flash: 0.15, shake: 3.6 },
-      { id: "horizon", t: meta.tHoriz, pt: { x: meta.plX[meta.plX.length - 1], y: meta.plY[meta.plY.length - 1] }, col: C.alarm, flash: 0.20, shake: 4.8 }
-    ];
-    for (var ei = 0; ei < evChecks.length; ei++) {
-      var ec = evChecks[ei];
-      var ex = M.X(ec.pt.x), ey = M.Y(ec.pt.y);
-      if (s46_crossed(ec.t, tau, s46_prevTau)) {
-        FX.ping(ex, ey, ec.col);
-        FX.flash(ec.col, ec.flash);
-        FX.shake(ec.shake);
-      }
-      var dpEv = nowPlay - tauToPlay(ec.t);
-      if (dpEv >= -0.05 && dpEv <= 3.6) {
-        var ringU = Math.max(0, Math.min(1, dpEv / 2.2));
-        var ringR = 7 + ringU * 24;
-        ctx.save();
-        ctx.strokeStyle = ec.col;
-        ctx.lineWidth = 1.9;
-        ctx.globalAlpha = (1 - ringU * 0.65) * 0.85;
-        ctx.beginPath();
-        ctx.arc(ex, ey, ringR, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(ex, ey, ringR * 0.55, 0, Math.PI * 2);
-        ctx.globalAlpha = 0.5;
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-    s46_prevTau = tau;
-
-    // 5. Staggered milestone markers & leader-line callouts at periapsis, tars-detach, cooper-detach
-    var pPeriX = M.X(meta.ptPeri.x), pPeriY = M.Y(meta.ptPeri.y);
-    var pTarsX = M.X(meta.ptTars.x), pTarsY = M.Y(meta.ptTars.y);
-    var pCoopX = M.X(meta.ptCoop.x), pCoopY = M.Y(meta.ptCoop.y);
-
-    FX.glowDot(pPeriX, pPeriY, tau >= meta.tPeri ? 3.8 : 2.6, C.amber);
-    FX.glowDot(pTarsX, pTarsY, tau >= meta.tTars ? 3.8 : 2.6, C.amber);
-    FX.glowDot(pCoopX, pCoopY, tau >= meta.tCoop ? 4.0 : 2.6, C.ice);
-
-    var calloutBaseX = Math.min(W - 195, Math.max(pPeriX, pTarsX, pCoopX) + 34);
-    var nearPeri = Math.abs(tau - meta.tPeri) < 220;
-    var nearTars = Math.abs(tau - meta.tTars) < 240;
-    var nearCoop = Math.abs(tau - meta.tCoop) < 95;
-
-    s46_pillCallout(
-      pPeriX,
-      pPeriY,
-      calloutBaseX,
-      pPeriY + 34,
-      "Periapsis · r−1 = 3.8e-5 r_g",
-      "dt/dτ = 61,362× (1 h = 7 y)",
-      C.amber,
-      "left",
-      nearPeri
-    );
-    s46_pillCallout(
-      pTarsX,
-      pTarsY,
-      calloutBaseX + 6,
-      pPeriY - 2,
-      "TARS detach · Lander 1",
-      tau >= meta.tTars ? "Jettisoned (−22 t · +391 m/s)" : "Stage 1 burn at periapsis",
-      C.amber,
-      "left",
-      nearTars
-    );
-    s46_pillCallout(
-      pCoopX,
-      pCoopY,
-      calloutBaseX,
-      pPeriY - 38,
-      "Cooper detach · Ranger 2",
-      tau >= meta.tCoop ? "Jettisoned (−14 t · +322 m/s)" : "Stage 2 burn for Brand",
-      C.ice,
-      "left",
-      nearCoop
-    );
-
-    // 6. TARS's craft (Lander 1) peeling away toward Gargantua after tars-detach
-    if (tau >= meta.tTars) {
-      var uTarsRaw = (tau - meta.tTars) / Math.max(1, meta.tTarsEnd - meta.tTars);
-      // Ensure a clear initial peel-off separation even right at #tars-detach (tau === tTars)
-      var uTars = Math.max(0.16, Math.min(1, uTarsRaw));
-      var idxTf = uTars * (meta.tarsX.length - 1);
-      var iT0 = Math.min(meta.tarsX.length - 2, Math.floor(idxTf));
-      var fT = idxTf - iT0;
-      var txWorld = meta.tarsX[iT0] + (meta.tarsX[iT0 + 1] - meta.tarsX[iT0]) * fT;
-      var tyWorld = meta.tarsY[iT0] + (meta.tarsY[iT0 + 1] - meta.tarsY[iT0]) * fT;
-      var txPx = M.X(txWorld), tyPx = M.Y(tyWorld);
-      var tangT = Math.atan2(
-        M.Y(meta.tarsY[iT0 + 1]) - M.Y(meta.tarsY[iT0]),
-        M.X(meta.tarsX[iT0 + 1]) - M.X(meta.tarsX[iT0])
-      );
-
-      FX.trail(meta.tarsX, meta.tarsY, M.X, M.Y, 0, iT0, fT, C.amber, {
-        width: 1.8,
-        tail: 28,
-        alpha: 0.78,
-        baseAlpha: 0.22
-      });
-      FX.craft("lander", txPx, tyPx, tangT, 0.88, { engine: uTars < 0.35, throttle: 0.65 });
-      if (uTars < 0.92) {
-        s46_pillCallout(txPx, tyPx, txPx - 14, tyPx + 18, "TARS · Lander 1", null, C.amber, "right", nearTars);
-      }
-    }
-
-    // 7. Endurance (with Brand) & Cooper's Ranger 2 plunge to the horizon
-    var exPx = M.X(s.x), eyPx = M.Y(s.y);
-    var jEnd = Math.min(s.i + 1, tr.x.length - 1);
-    var iEnd = Math.max(0, jEnd - 1);
-    var endAng = Math.atan2(M.Y(tr.y[jEnd]) - M.Y(tr.y[iEnd]), M.X(tr.x[jEnd]) - M.X(tr.x[iEnd]));
-
-    var plState = null;
-    if (tau >= meta.tCoop && hasPlunge) {
-      plState = sampleTrack(
-        meta.plTau,
-        [
-          ["x", meta.plX],
-          ["y", meta.plY],
-          ["xOff", meta.plXOff],
-          ["vc", meta.plVc],
-          ["tRel", meta.plTRel]
-        ],
-        tau
-      );
-
-      // Ensure visual separation right at #cooper-detach (tau === tCoop) so Ranger 2 and Endurance don't overlap
-      var iPl = plState.i, fPl = plState.f;
-      if (iPl === 0 && fPl < 0.14) {
-        iPl = Math.min(meta.plX.length - 2, 18);
-        fPl = 0.5;
-      }
-      var iPlNext = Math.min(meta.plX.length - 1, iPl + 1);
-      var cxWorld = meta.plX[iPl] + (meta.plX[iPlNext] - meta.plX[iPl]) * fPl;
-      var cyWorld = meta.plY[iPl] + (meta.plY[iPlNext] - meta.plY[iPl]) * fPl;
-      var cxPx = M.X(cxWorld), cyPx = M.Y(cyWorld);
-      var cAng = Math.atan2(
-        M.Y(meta.plY[iPlNext]) - M.Y(meta.plY[Math.max(0, iPl - 1)]),
-        M.X(meta.plX[iPlNext]) - M.X(meta.plX[Math.max(0, iPl - 1)])
-      );
-
-      // Push Endurance slightly forward along its outbound escape tangent right at tCoop so both silhouettes read clearly
-      if (tau - meta.tCoop < 12) {
-        exPx += Math.cos(endAng) * 14;
-        eyPx += Math.sin(endAng) * 14;
-      }
-
-      // Draw Endurance climbing out with Brand under main-engine burn
-      FX.craft("endurance", exPx, eyPx, endAng, 1.08, { engine: true, throttle: 0.95 });
-      marker(exPx, eyPx, C.amber, "Brand · Endurance (escaping)", {
-        dx: exPx > gx ? 14 : -14,
-        dy: -16,
-        align: exPx > gx ? "left" : "right"
-      });
-
-      // Draw Cooper's glowing plunge trail & Ranger 2 diving to the horizon r_+
-      FX.trail(meta.plX, meta.plY, M.X, M.Y, 0, iPl, fPl, C.ice, {
-        width: 2.4,
-        tail: 48,
-        baseAlpha: 0.38
-      });
-      FX.craft("ranger", cxPx, cyPx, cAng, 0.98, { engine: false });
-      marker(cxPx, cyPx, C.ice, "Cooper · Ranger 2 (plunge)", {
-        dx: -14,
-        dy: -14,
-        align: "right"
-      });
-
-      // Horizon entry point marker at end of Cooper's plunge curve
-      var hEndX = M.X(meta.plX[meta.plX.length - 1]);
-      var hEndY = M.Y(meta.plY[meta.plY.length - 1]);
-      FX.glowDot(hEndX, hEndY, 3.4, C.alarm);
-      label("r_+ CROSSING", hEndX - 8, hEndY - 8, C.alarm, "right");
+    // depth of the Endurance (acts 1-2) or of Cooper (act 3)
+    var xNow, logx;
+    if (act < 3) {
+      xNow = sampleTrack(tr.tau, [["x", tr.x_offset_rg]], Math.min(tau, tC)).x;
     } else {
-      // Before cooper-detach: Endurance diving into / skimming Gargantua's periapsis
-      var isBurning = tau >= meta.tPeri - 600;
-      FX.craft("endurance", exPx, eyPx, endAng, 1.12, {
-        engine: isBurning,
-        throttle: isBurning ? 1.0 : 0.0
-      });
-      var eName = tau < meta.tTars ? "Endurance (full stack)" : "Endurance + Ranger 2";
-      var mAlign = exPx < gx - 20 ? "left" : "right";
-      var mDx = mAlign === "left" ? 14 : -14;
-      var mDy = eyPx > gy ? 20 : -16;
-      marker(exPx, eyPx, C.amber, eName, { dx: mDx, dy: mDy, align: mAlign });
+      xNow = sampleTrack(pl.tau, [["x", pl.x_offset_rg]], tau).x;
     }
+    logx = Math.log(Math.max(1e-8, xNow)) / Math.LN10;
+    var u = Math.max(0, Math.min(1, (s46_LOGX0 - logx) / (s46_LOGX0 - s46_LOGXP)));
+    var f3 = act === 3 ? Math.max(0, Math.min(1, (tau - tC) / Math.max(1, tH - tC))) : 0;
 
-    // 8. Big Earth-years counter racing to +51.00 y using the clock + dilation & plunge telemetry block (bottom-left)
-    var clk = sampleClock(tau);
-    var costY = s.tEarthY || 0;
-    if (clk && !clk.undefined && clk.t !== null) {
-      var clkDeltaY = (clk.t - meta.tEarthStart) / YEAR_S;
-      if (isFinite(clkDeltaY) && clkDeltaY >= 0) {
-        costY = Math.min(51.0012, clkDeltaY);
+    // Gargantua's size and place on screen
+    var rs = m * 0.07 * Math.exp(u * Math.log(26));
+    var topEdge = H * 0.66;
+    var e = u * u;
+    var gx = W * 0.5 + (1 - u) * W * 0.05, gy = (1 - e) * H * 0.5 + e * (topEdge + rs * 0.98);
+    if (act === 3) {
+      var fe = Math.pow(f3, 1.4);
+      rs = m * 1.82 * (1 + 2.5 * fe);
+      topEdge = H * 0.66 - fe * H * 0.82;
+      gy = topEdge + rs;
+      gx = W * 0.5;
+    }
+    var tilt = -0.1 * (1 - u) - 0.04;
+
+    drawStars();
+    s46_gargantua(gx, gy, rs, tilt + (reduceMotion ? 0 : 0.025 * Math.sin(now / 5200)), 1 - 0.5 * u * u);
+    s46_streaks(act === 3 ? 0.3 : u * u, now);
+
+    // ----- the Endurance, with its docked craft firing -----
+    var ef = act === 3 ? f3 : 0;
+    var ex = W * 0.5 - ef * W * 0.3 + (reduceMotion ? 0 : Math.sin(now / 900) * 2);
+    var ey = H * 0.38 - ef * H * 0.5 + (reduceMotion ? 0 : Math.cos(now / 1100) * 2);
+    var eF = m * 0.42 * (1 - 0.85 * ef);
+    var camE = { cx: ex, cy: ey, F: eF, D: 3.4, pitch: 1.18, yaw: 0.55, roll: -0.12 };
+    var hub = s45_P(camE, 0, 0, 0.3, 0);
+    var burnE = tau < tP - 600 || tau >= tC;
+    if (burnE) FX.exhaust(hub.x - eF * 0.05, hub.y, 0, act === 3 ? 1 : 0.7, { color: C.amber, scale: act === 3 ? 1.6 * (1 - ef * 0.7) : 1.1 });
+    s45_endurance(camE, 0.4, { broken: true, heat: Math.max(0, u - 0.7) });
+    var craftS = Math.max(0.35, eF / (m * 0.42));
+    if (tau < tT) {
+      FX.craft("lander", hub.x + 6 * craftS, hub.y - 12 * craftS, 0, 0.75 * craftS, { engine: tau < tP - 600, throttle: 0.9 });
+    }
+    if (tau < tC) {
+      FX.craft("ranger", hub.x + 6 * craftS, hub.y + 12 * craftS, 0, 0.75 * craftS, { engine: tau < tP - 600, throttle: 0.9 });
+    }
+    if (act < 3) marker(ex - m * 0.17, ey - m * 0.07, C.amber, tau < tT ? "Endurance + Lander (TARS) + Ranger (Cooper)" : tau < tC ? "Endurance + Ranger (Cooper)" : "Endurance (Brand)", { dx: -10, dy: -8, align: "right" });
+    else if (ef < 0.6) marker(ex - 10, ey + 14, C.amber, "Brand, climbing out", { dx: -10, dy: 6, align: "right" });
+
+    // ----- TARS's craft falling away -----
+    if (tau >= tT) {
+      var ft = Math.min(1, (tau - tT) / Math.max(1, tC - tT + (tH - tC) * 0.6));
+      var lx = hub.x - ft * W * 0.12, ly = hub.y + ft * (topEdge - hub.y + 20);
+      if (act === 3) { lx += 0; ly = Math.min(ly, topEdge + 10); }
+      if (ly < topEdge + 8 && ft < 1) {
+        ctx.save(); ctx.globalAlpha = 1 - ft * 0.6;
+        FX.craft("lander", lx, ly, Math.PI * 0.62, 0.65, false);
+        ctx.restore();
+        marker(lx, ly, C.amber, "TARS", { dx: -12, dy: -10, align: "right" });
       }
     }
-    var dilNow = (clk && !clk.undefined && clk.dil) ? clk.dil : (s.dil || 1);
-    var cardW = W < 540 ? 224 : 264;
-    var cardH = plState ? 114 : 96;
-    var cardX = 14;
-    var cardY = H - cardH - 14;
+    if (skyCrossed("s46tars", tau, tT)) { FX.shake(6); FX.flash("#ffe0b0", 0.14); FX.ping(hub.x, hub.y, C.amber); }
+    if (skyCrossed("s46coop", tau, tC)) { FX.shake(8); FX.flash("#ffe0b0", 0.18); FX.ping(hub.x, hub.y, C.ice); }
+    if (skyCrossed("s46peri", tau, tP)) FX.ping(W * 0.5, topEdge, C.alarm);
 
-    ctx.save();
-    ctx.fillStyle = "rgba(9, 13, 21, 0.88)";
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(cardX, cardY, cardW, cardH, 5);
-    else ctx.rect(cardX, cardY, cardW, cardH);
-    ctx.fill();
-    ctx.strokeStyle = dilNow > 1000 ? C.amber : C.line;
-    ctx.globalAlpha = dilNow > 1000 ? 0.72 : 0.80;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.restore();
-
-    text("SLINGSHOT EARTH-TIME COST", cardX + 10, cardY + 15, {
-      size: 10.5,
-      weight: 600,
-      color: C.muted,
-      font: "Barlow Condensed, Arial Narrow, sans-serif"
-    });
-    text("dt/dτ = " + Math.round(dilNow).toLocaleString("en-US") + "×", cardX + cardW - 10, cardY + 15, {
-      size: 10.5,
-      weight: 600,
-      color: dilNow > 1000 ? C.amber : C.ice,
-      font: "IBM Plex Mono, monospace",
-      align: "right"
-    });
-
-    // Big racing counter (+0.00 -> +51.00 EARTH YEARS)
-    var signY = "+" + costY.toFixed(2);
-    text(signY, cardX + 10, cardY + 46, {
-      size: 28,
-      weight: 700,
-      color: C.amber,
-      font: "IBM Plex Mono, monospace"
-    });
-    var numW = ctx.measureText(signY).width;
-    text("EARTH YEARS", cardX + 16 + numW, cardY + 36, {
-      size: 11.5,
-      weight: 700,
-      color: C.fg,
-      font: "Barlow Condensed, Arial Narrow, sans-serif"
-    });
-    text("OF 51.00 Y PASS", cardX + 16 + numW, cardY + 47, {
-      size: 10,
-      weight: 500,
-      color: C.muted,
-      font: "Barlow Condensed, Arial Narrow, sans-serif"
-    });
-
-    // Progress bar 0 -> 51.00 y
-    var barX = cardX + 10, barY = cardY + 55, barW = cardW - 20, barH = 6;
-    var barFrac = Math.max(0, Math.min(1, costY / 51.0));
-    ctx.save();
-    ctx.fillStyle = "rgba(255, 255, 255, 0.09)";
-    ctx.fillRect(barX, barY, barW, barH);
-    var bgBar = ctx.createLinearGradient(barX, 0, barX + barW, 0);
-    bgBar.addColorStop(0, C.ice);
-    bgBar.addColorStop(0.5, C.amber);
-    bgBar.addColorStop(1, C.alarm);
-    ctx.fillStyle = bgBar;
-    ctx.fillRect(barX, barY, Math.max(2, barW * barFrac), barH);
-    ctx.restore();
-
-    var subLine1 = dilNow > 10000
-      ? "At periapsis depth: 1 h Cooper = 7.00 y on Earth"
-      : "Earth calendar: " + (clk.undefined ? "outside time" : fmtEarth(clk.t));
-    text(subLine1, cardX + 10, cardY + 75, {
-      size: 10.5,
-      weight: 500,
-      color: C.fg,
-      font: "IBM Plex Sans, Helvetica Neue, Arial, sans-serif"
-    });
-
-    var mb = tr.mass_drop_boost || {};
-    var dvGain = mb.dv_gain_from_drop_m_s || 365.9;
-    var dvTot = mb.dv_m_s || 1719.6;
-    var subLine2 = tau >= meta.tCoop
-      ? "Staging Δv: " + Math.round(dvTot) + " m/s (+" + Math.round(dvGain) + " m/s from 36 t drop)"
-      : tau >= meta.tTars
-      ? "Stage 1 Lander 1 shed (−22 t); Ranger 2 firing"
-      : "Oberth burn target: x_p = r/r_g − 1 = 3.76×10⁻⁵";
-    text(subLine2, cardX + 10, cardY + 89, {
-      size: 10,
-      weight: 400,
-      color: C.muted,
-      font: "IBM Plex Mono, monospace"
-    });
-
-    if (plState) {
-      var plRemS = Math.max(0, 187.2 - plState.tRel);
-      text(
-        "PLUNGE r−1 = " + plState.xOff.toExponential(2) + " r_g · v = " + (plState.vc * 100).toFixed(3) + "% c · T−" + plRemS.toFixed(0) + "s",
-        cardX + 10,
-        cardY + 105,
-        {
-          size: 10,
-          weight: 500,
-          color: C.ice,
-          font: "IBM Plex Mono, monospace"
+    // ----- Cooper -----
+    if (act === 3) {
+      var cx = W * 0.47, cy = H * 0.5;
+      var shakeA = f3 > 0.55 ? (f3 - 0.55) * 14 : 0;
+      var jx = reduceMotion ? 0 : (Math.random() - 0.5) * shakeA, jy = reduceMotion ? 0 : (Math.random() - 0.5) * shakeA;
+      if (f3 < 0.78) {
+        FX.craft("ranger", cx + jx, cy + jy, Math.PI / 2 + 0.25 * Math.sin(now / 700), 1.1, false);
+        marker(cx + jx, cy + jy, C.ice, "Cooper", { dx: 16, dy: -12 });
+      } else {   // the craft breaks up; Cooper ejects
+        var b = (f3 - 0.78) / 0.22;
+        for (var i = 0; i < 9; i++) {
+          var a = i * 0.7 + 0.3, d = b * m * (0.05 + 0.03 * (i % 3));
+          ctx.save(); ctx.translate(cx + Math.cos(a) * d, cy + Math.sin(a) * d); ctx.rotate(a + b * 3);
+          ctx.fillStyle = i % 2 ? "#c8d6e8" : "#8a98ad"; ctx.fillRect(-5, -2.5, 10, 5);
+          ctx.restore();
         }
-      );
+        FX.glowDot(cx - b * m * 0.04, cy - b * m * 0.06, 3.2, "#ffffff");
+        marker(cx - b * m * 0.04, cy - b * m * 0.06, C.ice, "Cooper, ejected", { dx: 14, dy: -12 });
+      }
+      if (state.playing && !reduceMotion && f3 > 0.55) FX.shake(0.8 + (f3 - 0.55) * 6);
+      if (f3 > 0.94) {   // whiteout at the horizon
+        ctx.save(); ctx.fillStyle = "rgba(255,248,235," + ((f3 - 0.94) / 0.06 * 0.85).toFixed(3) + ")"; ctx.fillRect(0, 0, W, H); ctx.restore();
+      }
     }
 
-    // 9. Top-right live telemetry readout & top-left frame note
-    var activeXOff = plState ? plState.xOff : s.xOff;
+    // ----- overlays -----
+    s46_scrims(Math.min(1, u * 1.4));
+    var cl = sampleClock(tau);
+    var dil = cl.dil || 1;
+    if (act === 1) s45_banner(u < 0.6 ? "DIVING TOWARD GARGANTUA" : "DEEP IN THE WELL: EARTH'S CLOCK IS RACING", u < 0.6 ? C.ice : C.amber, false);
+    else if (act === 2) s45_banner(tau < tT ? "SKIMMING THE HORIZON · 1 HOUR HERE = 7 YEARS ON EARTH" : "TARS DETACHES · COOPER NEXT", C.amber, tau >= tT);
+    else s45_banner(f3 < 0.78 ? "COOPER FALLS TOWARD THE HORIZON · BRAND GOES ON" : "THE RANGER BREAKS UP · COOPER EJECTS", C.alarm, f3 >= 0.78);
+    if (act === 3) s45_redPulse(0.35 + f3 * 0.65);
+
+    s46_costPanel(tau, t0Earth, cl.undefined ? null : dil, act === 3 ? C.alarm : C.amber, act === 3);
+    s46_depthGauge(logx, act === 3 ? "cooper" : "endurance");
+
+    var sinceS = tau - tS;
     var rows = [
-      ["Offset r/r_g − 1", activeXOff < 0.01 ? activeXOff.toExponential(2) + " r_g" : activeXOff.toFixed(2) + " r_g", plState ? C.ice : C.fg],
-      ["Dilation dt/dτ", clk.undefined ? "outside time" : Math.round(dilNow).toLocaleString("en-US") + "×", C.amber],
-      ["Slingshot Δt", "+" + costY.toFixed(2) + " / 51.00 y", C.amber],
-      ["Earth clock", clk.undefined ? "— (outside time)" : fmtEarth(clk.t), C.ice]
+      [act === 3 ? "Cooper above horizon" : "Height above horizon", s46_fmtKm(Math.max(0, xNow - 1.612e-7)), act === 3 ? C.alarm : C.fg],
+      ["Clock rate dt/dτ", cl.undefined ? "→ ∞" : dil >= 100 ? Math.round(dil).toLocaleString("en-US") + "×" : dil.toFixed(3) + "×", C.amber],
+      [act === 3 ? "Cooper's time left" : "Real time in the dive", act === 3 ? Math.max(0, tH - tau).toFixed(0) + " s of " + pl.horizon_tau_s.toFixed(0) + " s" : Math.floor(sinceS / 3600) + " h " + pad(Math.floor(sinceS / 60) % 60, 2) + " min"]
     ];
-    if (H >= 360) {
-      rows.push([
-        "Active craft",
-        plState ? "Ranger 2 (plunge) + Endurance" : tau >= meta.tTars ? "Endurance + Lander 1 sep" : "Endurance stack",
-        plState ? C.ice : C.fg
-      ]);
-    }
+    if (tau >= tT) rows.push(["Δv from shedding mass", "+" + Math.round(tau >= tC ? mb.dv_stage1_tars_m_s + mb.dv_stage2_cooper_m_s : mb.dv_stage1_tars_m_s) + " m/s (approx)", C.ice]);
     readout(rows);
-
-    note(
-      "Logarithmic radial scale on (r/r_g − 1) from horizon r_+ (1.6×10⁻⁷) through periapsis (3.8×10⁻⁵) to 99.2 r_g (not to linear scale; disk render & plunge azimuth illustrative)."
-    );
+    note(act === 3
+      ? "Cooper's fall: " + pl.horizon_tau_s.toFixed(0) + " s by his own clock (Kerr geodesic, ix_07). Seen from far away his clock slows without limit at the horizon, so Earth time runs to infinity. Not to scale."
+      : "Dive depth from ix_07's smooth-dive model, solved so the full pass costs 51 years. Disk drawn with Doppler beaming (approaching side brighter), which the film left out. Not to scale.");
   };

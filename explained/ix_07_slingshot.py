@@ -272,7 +272,16 @@ def cooper_plunge(
     r_rg = 1.0 + x_grid
     v_radial_c = np.array([-kerr_dx_dtau_geom(float(xv)) for xv in x_grid])
 
+    # dt/dtau along the fall (equatorial Kerr): [(r^2 + a^2 + 2a^2/r) E - 2aL/r] / Delta,
+    # with Delta = x^2 - (1 - a^2). It diverges at the horizon (Delta = 0): seen from far away,
+    # Cooper's clock freezes and he never quite crosses. The last sample (at r_+) is infinite.
+    with np.errstate(divide="ignore"):
+        delta_arr = x_grid * x_grid - om_a2
+        num = (r_rg * r_rg + a * a + 2.0 * a * a / r_rg) * e_spec - 2.0 * a * l_spec / r_rg
+        dil = np.where(delta_arr > 0, num / np.where(delta_arr > 0, delta_arr, 1.0), np.inf)
+
     return {
+        "dil": dil,
         "tau": tau_s,
         "r_rg": r_rg,
         "x_offset_rg": x_grid,

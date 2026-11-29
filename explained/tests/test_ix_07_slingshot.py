@@ -64,3 +64,15 @@ def test_mass_drop_boost() -> None:
     mb = ix07.mass_drop_boost()
     assert mb["dv_m_s"] > mb["dv_without_drop_m_s"] > 0.0
     assert mb["dv_gain_from_drop_m_s"] > 0.0
+
+
+def test_cooper_plunge_dilation_grows_without_limit() -> None:
+    """dt/dtau along Cooper's fall rises monotonically and diverges at the horizon."""
+    import numpy as np
+    from ix_07_slingshot import cooper_plunge
+
+    p = cooper_plunge()
+    dil = np.asarray(p["dil"])[:-1]   # the last sample sits on r_+
+    assert np.all(np.diff(dil) > 0)
+    assert dil[0] > 1e5
+    assert dil[-1] > 1e3 * dil[0]

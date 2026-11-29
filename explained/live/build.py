@@ -253,7 +253,7 @@ def build_phases(events: list[dict]) -> tuple[list[dict], list[list[float]]]:
     end_tau = ev["depart-edmunds"] + 3600.0
 
     # Phases from SPEC.md: (id, name, tau_start, tau_end, scene, playback_s)
-    # Total playback = 30+30+30+20+70+25+90+50+40+35 = 420 s (7 min)
+    # Total playback = 30+30+30+20+70+25+90+80+40+35 = 450 s (7.5 min)
     phase_defs = [
         ("launch", "Launch and Endurance docking", 0.0, ev["depart-earth"], "launch", 30.0),
         ("to-saturn", "Two-year transfer to Saturn", ev["depart-earth"], ev["wormhole-enter"], "solar", 30.0),
@@ -262,7 +262,7 @@ def build_phases(events: list[dict]) -> tuple[list[dict], list[list[float]]]:
         ("miller", "Miller's planet excursion (1 h = 7 y)", ev["miller-depart"], ev["redock"], "miller", 70.0),
         ("return", "Romilly's 23-year wait & transit to Mann", ev["redock"], ev["mann-arrive"], "gargantua", 25.0),
         ("mann", "Mann's planet & 68 RPM spin docking", ev["mann-arrive"], ev["slingshot-start"], "mann", 90.0),
-        ("slingshot", "Gargantua slingshot & horizon plunge", ev["slingshot-start"], ev["horizon"], "slingshot", 50.0),
+        ("slingshot", "Gargantua slingshot & horizon plunge", ev["slingshot-start"], ev["horizon"], "slingshot", 80.0),
         ("tesseract", "Inside the tesseract & watch Morse", ev["horizon"], ev["rescue"], "tesseract", 40.0),
         ("station", "Cooper Station & reunion with Murph", ev["rescue"], end_tau, "station", 35.0),
     ]
@@ -309,21 +309,22 @@ def build_phases(events: list[dict]) -> tuple[list[dict], list[list[float]]]:
         (ev["spin-dock"] + 0.39 * (ev["escape"] - ev["spin-dock"]), 287.0),     # despun
         (ev["escape"], 292.0),
         (ev["slingshot-start"], 295.0),
-        # Phase 8: slingshot (~5.55h Cooper time, 50 s -> cumulative 345 s)
-        (ev["periapsis"], 315.0),
-        (ev["tars-detach"], 324.0),
-        (ev["cooper-detach"], 333.0),
-        (ev["horizon"], 345.0),
-        # Phase 9: tesseract (~1d+55m, 40 s -> cumulative 385 s)
-        (ev["tesseract"], 352.0),
-        (ev["watch"], 366.0),
-        (ev["tesseract-close"], 377.0),
-        (ev["rescue"], 385.0),
-        # Phase 10: station (~6d+1h, 35 s -> cumulative 420 s)
-        (ev["wake"], 397.0),
-        (ev["murph"], 409.0),
-        (ev["depart-edmunds"], 417.0),
-        (end_tau, 420.0),
+        # Phase 8: slingshot (~5.55h Cooper time, 80 s -> cumulative 375 s); the deep part is slowed
+        (ev["slingshot-start"] + 1.8 * 3600.0, 310.0),
+        (ev["periapsis"], 322.0),
+        (ev["tars-detach"], 334.0),
+        (ev["cooper-detach"], 346.0),
+        (ev["horizon"], 375.0),
+        # Phase 9: tesseract (~1d+55m, 40 s -> cumulative 415 s)
+        (ev["tesseract"], 382.0),
+        (ev["watch"], 396.0),
+        (ev["tesseract-close"], 407.0),
+        (ev["rescue"], 415.0),
+        # Phase 10: station (~6d+1h, 35 s -> cumulative 450 s)
+        (ev["wake"], 427.0),
+        (ev["murph"], 439.0),
+        (ev["depart-edmunds"], 447.0),
+        (end_tau, 450.0),
     ]
 
     timemap = [[round(tau, 1), round(play, 3)] for tau, play in knots]
@@ -442,32 +443,37 @@ def build_clock(events: list[dict]) -> dict:
     t_cur = append_segment(transit_mann_knots, transit_mann_dils, t_cur)
     t_before_slingshot = t_cur
 
-    # 5. Gargantua slingshot pass: real ix_07.slingshot_pass() retimed onto mission event taus up to horizon
+    # 5. Gargantua slingshot. Cooper rides the pass (ix_07.slingshot_pass, Cooper time 1:1) until he
+    #    detaches, then follows his own fall (ix_07.cooper_plunge), where dt/dtau diverges at the horizon.
+    #    The Endurance (Brand) finishes the pass; its full Earth-time cost (51 y net) sets the Earth date
+    #    when the pass ends, which is what the rescue date is measured from.
     m_slg = slg["marks"]
     slg_tau_raw = np.unique(
         np.concatenate([slg["tau"], [m_slg["periapsis"], m_slg["tars_detach"], m_slg["cooper_detach"]]])
     )
     slg_dil_raw = np.interp(slg_tau_raw, slg["tau"], slg["dil"])
     slg_dt_raw = ix_00.earth_time(slg_tau_raw, slg_dil_raw)
-    sim_knots_slg = [
-        0.0,
-        m_slg["periapsis"],
-        m_slg["tars_detach"],
-        m_slg["cooper_detach"],
-        float(slg["tau"][-1]),
-    ]
-    real_knots_slg = [
-        ev["slingshot-start"],
-        ev["periapsis"],
-        ev["tars-detach"],
-        ev["cooper-detach"],
-        ev["horizon"] - 0.5,
-    ]
-    taus_slg = retime(slg_tau_raw, sim_knots_slg, real_knots_slg)
-    t_end_slingshot = append_segment(taus_slg, slg_dil_raw, t_before_slingshot, dt_seg=slg_dt_raw)
+    keep = slg_tau_raw <= m_slg["cooper_detach"] + 1e-6
+    taus_slg = retime(
+        slg_tau_raw[keep],
+        [0.0, m_slg["periapsis"], m_slg["tars_detach"], m_slg["cooper_detach"]],
+        [ev["slingshot-start"], ev["periapsis"], ev["tars-detach"], ev["cooper-detach"]],
+    )
+    t_at_detach = append_segment(taus_slg, slg_dil_raw[keep], t_before_slingshot, dt_seg=slg_dt_raw[keep])
+    plg = ix_07.cooper_plunge()
+    plg_tau = np.asarray(plg["tau"])[:-1]           # the last sample sits on r_+, where dt/dtau is infinite
+    plg_dil = np.asarray(plg["dil"])[:-1]
+    t_end_slingshot = t_before_slingshot + float(slg_dt_raw[-1])   # Brand, at the end of the full pass
+    # The far-away reading for Cooper's position runs to infinity at the horizon. Show it until it
+    # reaches the date Brand finishes the pass; after that Earth time is "outside time" for Cooper.
+    plg_dt = ix_00.earth_time(plg_tau, plg_dil)
+    shown = t_at_detach + plg_dt <= t_end_slingshot
+    append_segment(ev["cooper-detach"] + plg_tau[shown], plg_dil[shown], t_at_detach, dt_seg=plg_dt[shown])
+    tau_undef = float(ev["cooper-detach"] + plg_tau[np.argmin(shown)]) if not shown.all() else ev["horizon"]
 
     # 6. Undefined window from horizon to rescue (Earth time null inside tesseract)
     undef_knots = [
+        tau_undef,
         ev["horizon"],
         ev["tesseract"],
         ev["watch"],
@@ -492,7 +498,7 @@ def build_clock(events: list[dict]) -> dict:
         tau=tau_list,
         t=t_list,
         dil=dil_list,
-        undefined=[dict(tau0=round(ev["horizon"], 1), tau1=round(ev["rescue"], 1))],
+        undefined=[dict(tau0=round(tau_undef, 1), tau1=round(ev["rescue"], 1))],
     )
 
 
@@ -1546,6 +1552,11 @@ def track_slingshot(ev: dict) -> dict:
     tau_pl_rel = pl["tau"][idx_pl]
     tau_pl = retime(tau_pl_rel, [0.0, float(pl["tau"][-1])], [ev["cooper-detach"], ev["horizon"]])
 
+    keep_c = taus <= ev["cooper-detach"] + 1e-6
+    coop_tau = np.concatenate([taus[keep_c], tau_pl[1:-1]])
+    coop_x = np.concatenate([x_off_sub[keep_c], pl["x_offset_rg"][idx_pl][1:-1]])
+    coop_dil = np.concatenate([dil_sub[keep_c], pl["dil"][idx_pl][1:-1]])
+
     plunge_dict = dict(
         tau=r1(tau_pl, 2),
         t_rel_s=r1(tau_pl_rel, 2),
@@ -1622,9 +1633,10 @@ def track_slingshot(ev: dict) -> dict:
         mass_drop_boost=mass_drop_dict,
         approx=True,
         telemetry=[
-            tele("r_rg", "Kerr radial coordinate", "r_g", taus, r_rg_sub, 4),
-            tele("dil", "Time dilation dt/dτ", "×", taus, dil_sub, 0),
-            tele("t_earth_y", "Slingshot Earth time", "y", taus, t_earth_y_sub, 2),
+            # Cooper's own path: the pass until he detaches, then his fall (last sample, at r_+, dropped)
+            tele("logx", "Height log10(r/r_g − 1), Cooper", "", coop_tau, np.log10(coop_x), 2),
+            tele("logdil", "log10 dt/dτ, Cooper", "", coop_tau, np.log10(coop_dil), 2),
+            tele("t_earth_y", "Slingshot Earth time (Endurance)", "y", taus, t_earth_y_sub, 2),
         ],
         note="Powered slingshot dive to x_p = r/r_g - 1 = 3.76e-5 (51.00 Earth years net cost), TARS/Cooper staging (+2,423 m/s), and Cooper's 187.2 s plunge across r_+ (ix_07).",
     )
@@ -1854,12 +1866,16 @@ def verify_clock_numbers(d: dict) -> tuple[float, float, float]:
     t_mil_redock = _sample_clock_t(clk, ev["redock"])
     dt_miller_earth_s = t_mil_redock - t_mil_dep
 
-    t_slg_start = _sample_clock_t(clk, ev["slingshot-start"])
-    t_slg_end = _sample_clock_t(clk, ev["horizon"] - 0.5)
-    dt_slg_earth_s = t_slg_end - t_slg_start
+    # The Endurance's full pass (Brand's clock) must cost 51 y net of the parking-orbit baseline, and
+    # Cooper's clock must follow that pass exactly until he detaches.
+    pp = d["tracks"]["slingshot"]["pass_profile"]
     dil_park = float(circular_dilation(endurance_parking_radius(GARGANTUA_DELTA), GARGANTUA_DELTA))
-    slg_pass_tau_s = float(d["tracks"]["slingshot"]["tau_pass_s"][-1])
-    slg_net_cost_s = dt_slg_earth_s - dil_park * slg_pass_tau_s
+    slg_net_cost_s = float(pp["t_earth"][-1]) - dil_park * float(pp["tau_pass_s"][-1])
+    t_slg_start = _sample_clock_t(clk, ev["slingshot-start"])
+    t_detach = _sample_clock_t(clk, ev["cooper-detach"])
+    pass_at_detach = float(np.interp(ix_07.slingshot_pass()["marks"]["cooper_detach"], pp["tau_pass_s"], pp["t_earth"]))
+    if abs((t_detach - t_slg_start) - pass_at_detach) > 0.01 * YEAR:
+        raise ValueError("Cooper's clock does not follow the slingshot pass up to his detach")
     slg_rel_err = abs(slg_net_cost_s - SLINGSHOT_COST_S) / SLINGSHOT_COST_S
     return dt_miller_earth_s, slg_net_cost_s, slg_rel_err
 
