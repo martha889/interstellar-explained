@@ -10,8 +10,18 @@ Miller's planet can sit where one hour is seven years on Earth).
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
+from cycler import cycler
+import matplotlib
+
+matplotlib.use("Agg")  # render to files; no display needed
+import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+FIGURES = HERE / "figures"
 
 # --- physical constants (CODATA / IAU) ---
 G = 6.67430e-11            # m^3 kg^-1 s^-2
@@ -151,6 +161,176 @@ def fmt_duration(seconds: float) -> str:
     if s >= 60:
         return f"{s / 60:.1f} min"
     return f"{s:.1f} s"
+
+
+# ---------------------------------------------------------------------------
+# Shared orbit approximations & dark matplotlib theme / walkthrough helpers
+# ---------------------------------------------------------------------------
+MANN_ORBIT_RG = 40.0       # approx representative visit radius of Mann's planet (r_g)
+MANN_PERI_RG = 14.0        # approx periapsis of Mann's elongated orbit (r_g)
+MANN_APO_RG = 260.0        # approx apoapsis of Mann's elongated orbit (r_g)
+EDMUNDS_ORBIT_RG = 600.0   # approx circular orbit radius of Edmunds' planet (r_g)
+
+PALETTE: dict[str, str] = {
+    "fig_bg": "#0d121b",
+    "ax_bg": "#131a26",
+    "panel_bg": "#1a2333",
+    "grid": "#26324a",
+    "spine": "#26324a",
+    "text": "#dbe3ef",
+    "muted": "#8593a8",
+    "amber": "#f2b13c",
+    "ice": "#6cc3ff",
+    "alarm": "#ff5a4f",
+    "green": "#9bf28a",
+    "cyan": "#4de2d8",
+    "purple": "#b58cff",
+    "pink": "#ff7ab8",
+    "earth": "#3d7fd9",
+    "mars": "#e06b50",
+    "saturn": "#e8c47c",
+    "csm": "#6cc3ff",
+    "lm": "#f2b13c",
+    "dsky": "#9bf28a",
+}
+
+COLOR_CYCLE: list[str] = [
+    PALETTE["amber"],
+    PALETTE["ice"],
+    PALETTE["green"],
+    PALETTE["alarm"],
+    PALETTE["cyan"],
+    PALETTE["purple"],
+    PALETTE["earth"],
+    PALETTE["saturn"],
+]
+
+plt.rcParams.update({
+    "figure.figsize": (11, 6),
+    "figure.dpi": 160,
+    "savefig.dpi": 160,
+    "figure.facecolor": PALETTE["fig_bg"],
+    "figure.edgecolor": PALETTE["fig_bg"],
+    "savefig.facecolor": PALETTE["fig_bg"],
+    "savefig.edgecolor": PALETTE["fig_bg"],
+    "axes.facecolor": PALETTE["ax_bg"],
+    "axes.edgecolor": PALETTE["spine"],
+    "axes.labelcolor": PALETTE["text"],
+    "axes.titlecolor": PALETTE["text"],
+    "axes.titleweight": "bold",
+    "axes.titlesize": 11.5,
+    "axes.labelsize": 10,
+    "axes.grid": True,
+    "axes.prop_cycle": cycler(color=COLOR_CYCLE),
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "grid.color": PALETTE["grid"],
+    "grid.alpha": 0.55,
+    "grid.linewidth": 0.7,
+    "xtick.color": PALETTE["muted"],
+    "ytick.color": PALETTE["muted"],
+    "xtick.labelcolor": PALETTE["text"],
+    "ytick.labelcolor": PALETTE["text"],
+    "text.color": PALETTE["text"],
+    "font.size": 10,
+    "figure.titlesize": 13,
+    "figure.titleweight": "bold",
+    "legend.facecolor": PALETTE["fig_bg"],
+    "legend.edgecolor": PALETTE["spine"],
+    "legend.framealpha": 0.88,
+    "legend.labelcolor": PALETTE["text"],
+    "legend.fontsize": 8.5,
+    "patch.edgecolor": PALETTE["spine"],
+})
+
+
+def glow_line(
+    ax,
+    x,
+    y,
+    color: str | None = None,
+    lw: float = 2.0,
+    glow_alpha: float = 0.18,
+    glow_mult: float = 3.2,
+    **kwargs,
+):
+    """Draw a soft wider low-alpha glow underneath a main line."""
+    c = color or kwargs.pop("c", PALETTE["amber"])
+    zorder = kwargs.pop("zorder", 3)
+    ax.plot(
+        x,
+        y,
+        color=c,
+        lw=lw * glow_mult,
+        alpha=glow_alpha,
+        solid_capstyle="round",
+        zorder=zorder - 0.1,
+    )
+    return ax.plot(x, y, color=c, lw=lw, zorder=zorder, **kwargs)
+
+
+def annotate_event(
+    ax,
+    text: str,
+    xy: tuple[float, float],
+    xytext: tuple[float, float] = (10, 12),
+    color: str | None = None,
+    fontsize: float = 8.5,
+    ha: str = "left",
+    va: str = "center",
+    box: bool = True,
+    **kwargs,
+):
+    """Add a styled dark-box event annotation with an arrow."""
+    c = color or PALETTE["text"]
+    bbox_kw = (
+        dict(
+            boxstyle="round,pad=0.28",
+            facecolor=PALETTE["fig_bg"],
+            edgecolor=c,
+            alpha=0.9,
+            lw=0.9,
+        )
+        if box
+        else None
+    )
+    return ax.annotate(
+        text,
+        xy=xy,
+        xytext=xytext,
+        textcoords="offset points",
+        fontsize=fontsize,
+        color=c,
+        fontweight="bold",
+        ha=ha,
+        va=va,
+        bbox=bbox_kw,
+        arrowprops=dict(arrowstyle="->", color=c, lw=1.0, shrinkA=0, shrinkB=3),
+        **kwargs,
+    )
+
+
+def step(n: int, title: str, detail: str = "") -> None:
+    """Print one narrated step of a walkthrough."""
+    print(f"\n[{n}] {title}")
+    if detail:
+        for line in detail.strip().splitlines():
+            print(f"     {line}")
+
+
+def save(fig, name: str) -> Path:
+    """Save a figure to explained/figures/<name>.png and close it."""
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    out = FIGURES / f"{name}.png"
+    fig.tight_layout()
+    fig.savefig(out, dpi=160, facecolor=fig.get_facecolor(), edgecolor="none")
+    plt.close(fig)
+    try:
+        rel = out.relative_to(REPO)
+    except ValueError:
+        rel = out
+    print(f"     -> saved {rel}")
+    return out
 
 
 if __name__ == "__main__":
