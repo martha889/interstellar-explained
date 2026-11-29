@@ -76,3 +76,13 @@ def test_cooper_plunge_dilation_grows_without_limit() -> None:
     assert np.all(np.diff(dil) > 0)
     assert dil[0] > 1e5
     assert dil[-1] > 1e3 * dil[0]
+
+
+def test_slingshot_is_geodesics_plus_a_skim() -> None:
+    sp = ix07.slingshot_pass()
+    m = sp["marks"]
+    assert float(np.min(sp["x_offset_rg"])) == pytest.approx(sp["r_periapsis_rg"] - 1.0, rel=1e-6)
+    assert m["periapsis"] < m["tars_detach"] < m["cooper_detach"] < m["skim_end"] < m["end"]
+    assert sp["skim_tau_s"] > 3600.0
+    assert sp["dv_match_c"] > 0.25 and sp["dv_climb_c"] > 0.25
+    assert sp["net_earth_cost_s"] == pytest.approx(SLINGSHOT_COST_S, rel=1e-9)

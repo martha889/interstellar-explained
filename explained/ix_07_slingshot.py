@@ -1,25 +1,25 @@
-"""Phase 07 — The Gargantua Slingshot, Newton's Third Law, and Cooper's Plunge to the Horizon.
+"""Phase 07 — The Gargantua slingshot, Newton's third law, and Cooper's fall to the horizon.
 
-With fuel exhausted after escaping Mann's planet, Cooper and Brand plot a powered gravitational
-slingshot deep into Gargantua's potential well to fling the Endurance toward Edmunds' planet.
-Because Gargantua's spin is a/M = 1 - 1.3e-14 (Thorne 2014), the prograde ISCO and horizon
-lie at r - 1 ~ 3.73e-5 and r - 1 ~ 1.61e-7 in units of r_g = GM/c^2. To prevent floating-point
-cancellation near r ~ 1, calculations in this module work directly in the offset variable
-x = r - 1 and use `common.one_minus_a2(delta) = delta * (2 - delta)`.
+After Mann's planet the Endurance is short of fuel. Cooper's plan: dive to the critical orbit just
+outside Gargantua's horizon, ride it, and climb out toward Edmunds' planet, at a cost of 51 years on
+Earth (film). TARS and Cooper detach near the end so that Brand can get away with less mass.
 
-Modelling note (documented fallback per SPEC.md):
-In *The Science of Interstellar* (Ch. 27), the Endurance performs a powered skimming maneuver
-along the critical circular-orbit region near Miller's radius while firing the Lander and
-Ranger engines. Because an unpowered ballistic geodesic from r ~ 99 r_g only grazes r ~ 1
-for seconds unless thrust continuously modifies E and L, `slingshot_pass()` uses the spec's
-documented smooth dive r(tau) = 1 + x(tau) down to Miller depth with dilation evaluated from
-`circular_dilation(1 + x, delta)` and solves the skimming time scale by bisection so that the
-net Earth-time cost (above the parking-orbit baseline for the same Cooper time) equals
-`SLINGSHOT_COST_S` (51 years) within < 0.001%.
+What the physics needs. Lingering at "1 hour = 7 years" depth means riding a circular orbit there: a
+free fall only grazes that depth for moments. So the pass is modelled as real Kerr geodesics joined by
+changes of orbit:
+  1. leave a circular orbit at Mann's distance (approx 40 r_g) into a free fall (geodesic) whose
+     closest point is Miller's depth, r = 1.0000376 r_g;
+  2. at the bottom, match the circular orbit there and skim it; the skim is solved so the whole pass
+     costs exactly 51 years of Earth time above what the same time would cost in the parking orbit;
+  3. near the end of the skim TARS and Cooper detach; Brand leaves on a free fall that climbs toward
+     Edmunds' planet (approx 600 r_g).
+The changes of orbit are enormous: about 0.11 c to drop out of Mann's orbit, 0.30 c to match the
+critical orbit (shedding about 41% of the ship's energy) and 0.31 c to climb out. No rocket comes close;
+the engines and the shed mass give about 1.7 km/s. As for the trip to Miller's planet (ix_05), we model
+each change as a slingshot around a smaller black hole (Thorne's suggestion; Newtonian flyby, approx).
 
-For Cooper's detach (`cooper_plunge()`), we integrate the exact equatorial Kerr radial geodesic
-in proper time tau using x = r - 1 and Delta(x) = x^2 - one_minus_a2(delta), reaching the outer
-event horizon r_+ = 1 + sqrt(one_minus_a2(delta)) in finite proper time.
+Cooper's own fall after he detaches (`cooper_plunge`) is an exact equatorial Kerr geodesic to the
+horizon, integrated in x = r - 1 with Delta = x^2 - (1 - a^2) to keep precision near r = 1.
 """
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ from common import (
     TG_GARG,
     YEAR,
     circular_dilation,
+    circular_omega,
     endurance_parking_radius,
     fmt_duration,
     one_minus_a2,
@@ -49,15 +50,21 @@ from common import (
     r_isco_prograde,
     solve_circular_radius_for_dilation,
     spin,
+    EDMUNDS_ORBIT_RG,
+    MANN_ORBIT_RG,
+    free_fall_leg,
+    imbh_assist,
+    transfer_budget,
 )
 
 HERE = Path(__file__).resolve().parent
 FIGURES = HERE / "figures"
 
 # --- Modelled constants (film gives 51 y slingshot cost; masses and durations approx) ---
-PASS_DURATION_TAU_S = 10.5 * HOUR        # Total Cooper proper time of the slingshot pass (s) # approx
-TARS_DETACH_OFFSET_S = 420.0             # TARS (Lander 1) detaches 7 min after periapsis (s) # approx
-COOPER_DETACH_OFFSET_S = 900.0           # Cooper (Ranger 2) detaches 15 min after periapsis (s) # approx
+DIVE_FROM_RG = MANN_ORBIT_RG             # the dive starts from Mann's distance (r_g) # approx
+CLIMB_TO_RG = EDMUNDS_ORBIT_RG           # Brand climbs toward Edmunds' planet (r_g) # approx
+TARS_BEFORE_END_S = 600.0                # TARS detaches 10 min before the climb-out (s) # approx
+COOPER_BEFORE_END_S = 180.0              # Cooper detaches 3 min before the climb-out (s) # approx
 PLUNGE_PROPER_TIME_S = 180.0             # Cooper proper time from detach to event horizon (s) # approx
 
 # Approximate spacecraft dry and propellant masses for Tsiolkovsky staging ("leave something behind")
@@ -107,113 +114,70 @@ def _apply_dark_style() -> None:
     })
 
 
-def _dive_x_profile(
-    u: np.ndarray,
-    x_park: float,
-    x_peri: float,
-    flat_frac: float,
-) -> np.ndarray:
-    """Smooth symmetric dive profile in x = r - 1 for normalized time u in [-1, 1].
+def slingshot_pass(delta: float = GARGANTUA_DELTA) -> dict:
+    """The Endurance's pass: free fall from Mann's distance to Miller's depth (Kerr geodesic), a skim
+    on the circular orbit there, then Brand's free-fall climb toward Edmunds' planet, cut where it
+    passes Mann's distance again. The skim length is solved so the net Earth-time cost, t_earth minus
+    what the same Cooper time costs in the parking orbit, is SLINGSHOT_COST_S (51 years).
 
-    `flat_frac` in (0, 0.9) controls what fraction of the pass skims near `x_peri`
-    (Miller depth), with smooth C^1 cosine transitions in log(x) to `x_park`.
+    Returns `tau, t_earth, dil, r_rg, x_offset_rg, phi, x_rg, y_rg` and `marks` (periapsis = arrival
+    on the critical orbit, tars_detach, cooper_detach, skim_end, end), plus the orbit-change budgets.
     """
-    absu = np.abs(u)
-    w = np.where(
-        absu <= flat_frac,
-        1.0,
-        0.5 * (1.0 + np.cos(np.pi * np.clip((absu - flat_frac) / (1.0 - flat_frac), 0.0, 1.0))),
-    )
-    log_x = (1.0 - w) * math.log(x_park) + w * math.log(x_peri)
-    return np.exp(log_x)
-
-
-def slingshot_pass(
-    total_tau_s: float = PASS_DURATION_TAU_S,
-    delta: float = GARGANTUA_DELTA,
-) -> dict:
-    """Compute the Gargantua slingshot dive using the spec's documented smooth dive
-    fallback in the precision variable `x = r - 1`.
-
-    Solves for the skimming window fraction at Miller-orbit depth (`x_peri = r_miller - 1`)
-    so that the net Earth-time cost—defined as `t_earth[-1] - dil_park * tau[-1]`—equals
-    `SLINGSHOT_COST_S` (51 years) to within 1e-6 relative error (well inside ±0.5%).
-
-    Returns `tau, t_earth, dil, r_rg, phi, x_rg, y_rg` and
-    `marks{periapsis, tars_detach, cooper_detach}`.
-    """
+    x_m = solve_circular_radius_for_dilation(MILLER_DILATION, delta) - 1.0
+    r_m = 1.0 + x_m
     r_park = endurance_parking_radius(delta)
-    r_peri = solve_circular_radius_for_dilation(MILLER_DILATION, delta)
-    x_park = r_park - 1.0
-    x_peri = r_peri - 1.0
-    dil_park = float(circular_dilation(1.0 + x_park, delta))
+    dil_park = float(circular_dilation(r_park, delta))
+    dil_m = float(circular_dilation(r_m, delta))
+    omega_tau = float(circular_omega(r_m, delta)) * dil_m          # dphi/dtau on the critical orbit
 
-    n_pts = 801
-    tau = np.linspace(0.0, float(total_tau_s), n_pts)
-    u = 2.0 * (tau / float(total_tau_s)) - 1.0  # [-1, +1], 0 at periapsis
+    down = free_fall_leg(x_m, DIVE_FROM_RG, delta)
+    up = free_fall_leg(x_m, CLIMB_TO_RG, delta)
+    tau_u = up["tau"][-1] - up["tau"][::-1]
+    t_u = up["t"][-1] - up["t"][::-1]
+    phi_u = up["phi"][-1] - up["phi"][::-1]
+    r_u, x_u, dil_u = up["r"][::-1], up["x"][::-1], up["dil"][::-1]
+    keep = r_u <= DIVE_FROM_RG
+    tau_d, t_d = float(down["tau"][-1]), float(down["t"][-1])
+    tau_up, t_up = float(tau_u[keep][-1]), float(t_u[keep][-1])
 
-    def net_earth_cost(flat_frac: float) -> float:
-        x_arr = _dive_x_profile(u, x_park, x_peri, flat_frac)
-        d_arr = np.asarray(circular_dilation(1.0 + x_arr, delta), dtype=float)
-        t_tot = float(np.sum(0.5 * (d_arr[1:] + d_arr[:-1]) * np.diff(tau)))
-        return t_tot - dil_park * float(total_tau_s)
+    fixed = (t_d + t_up) - dil_park * (tau_d + tau_up)
+    skim = (SLINGSHOT_COST_S - fixed) / (dil_m - dil_park)
+    if skim <= COOPER_BEFORE_END_S:
+        raise ValueError("the dive and climb alone cost more than 51 years")
 
-    # Bisect flat_frac in [0.01, 0.95] so net_earth_cost == SLINGSHOT_COST_S
-    lo, hi = 0.01, 0.95
-    for _ in range(80):
-        mid = 0.5 * (lo + hi)
-        if net_earth_cost(mid) < SLINGSHOT_COST_S:
-            lo = mid
-        else:
-            hi = mid
-        if hi - lo < 1e-12:
-            break
-    flat_frac = 0.5 * (lo + hi)
+    marks = {"start": 0.0, "periapsis": tau_d, "skim_end": tau_d + skim}
+    marks["tars_detach"] = marks["skim_end"] - TARS_BEFORE_END_S
+    marks["cooper_detach"] = marks["skim_end"] - COOPER_BEFORE_END_S
+    marks["end"] = marks["skim_end"] + tau_up
 
-    x_arr = _dive_x_profile(u, x_park, x_peri, flat_frac)
-    r_rg = 1.0 + x_arr
-    dil = np.asarray(circular_dilation(r_rg, delta), dtype=float)
+    n_mid = 600
+    tau_mid = np.unique(np.concatenate([np.linspace(tau_d, tau_d + skim, n_mid)[1:-1],
+                                        [marks["tars_detach"], marks["cooper_detach"]]]))
+    tau = np.concatenate([down["tau"], tau_mid, marks["skim_end"] + tau_u[keep]])
+    dil = np.concatenate([down["dil"], np.full(tau_mid.size, dil_m), dil_u[keep]])
+    t_earth = np.concatenate([down["t"], t_d + (tau_mid - tau_d) * dil_m, t_d + skim * dil_m + t_u[keep]])
+    x_off = np.concatenate([down["x"], np.full(tau_mid.size, x_m), x_u[keep]])
+    phi_d_end = float(down["phi"][-1])
+    phi_skim_end = phi_d_end + omega_tau * skim
+    phi = np.concatenate([down["phi"], phi_d_end + omega_tau * (tau_mid - tau_d), phi_skim_end + phi_u[keep]])
+    phi = np.mod(phi, 2.0 * math.pi)
+    r_rg = 1.0 + x_off
+    baseline = dil_park * float(tau[-1])
 
-    dt_earth = 0.5 * (dil[1:] + dil[:-1]) * np.diff(tau)
-    t_earth = np.concatenate([[0.0], np.cumsum(dt_earth)])
-    baseline_earth_s = dil_park * float(total_tau_s)
-    net_cost_earth_s = float(t_earth[-1]) - baseline_earth_s
-
-    # Local-frame orbital sweep angle phi(tau) for trajectory visualization (~300 deg turn)
-    omega_weight = 1.0 / (r_rg**0.35)
-    dphi = 0.5 * (omega_weight[1:] + omega_weight[:-1]) * np.diff(tau)
-    phi_raw = np.concatenate([[0.0], np.cumsum(dphi)])
-    total_turn_rad = 1.65 * math.pi  # ~297 deg gravitational deflection around Gargantua # approx
-    phi = -0.5 * total_turn_rad + total_turn_rad * (phi_raw / phi_raw[-1])
-
-    x_rg = r_rg * np.cos(phi)
-    y_rg = r_rg * np.sin(phi)
-
-    tau_peri = 0.5 * float(total_tau_s)
-    marks = {
-        "periapsis": tau_peri,
-        "tars_detach": tau_peri + TARS_DETACH_OFFSET_S,
-        "cooper_detach": tau_peri + COOPER_DETACH_OFFSET_S,
-    }
-
+    b_in = transfer_budget(DIVE_FROM_RG, x_m, delta)
+    b_out = transfer_budget(CLIMB_TO_RG, x_m, delta)
     return {
-        "tau": tau,
-        "t_earth": t_earth,
-        "dil": dil,
-        "r_rg": r_rg,
-        "x_offset_rg": x_arr,
-        "phi": phi,
-        "x_rg": x_rg,
-        "y_rg": y_rg,
-        "r_periapsis_rg": r_peri,
-        "r_parking_rg": r_park,
-        "dil_parking": dil_park,
-        "dil_periapsis": float(np.max(dil)),
-        "net_earth_cost_s": net_cost_earth_s,
-        "baseline_earth_s": baseline_earth_s,
-        "skimming_fraction": flat_frac,
-        "marks": marks,
-        "method": "smooth_dive_fallback_x_offset",
+        "tau": tau, "t_earth": t_earth, "dil": dil, "r_rg": r_rg, "x_offset_rg": x_off,
+        "phi": phi, "x_rg": r_rg * np.cos(phi), "y_rg": r_rg * np.sin(phi),
+        "r_periapsis_rg": r_m, "r_parking_rg": r_park, "dil_parking": dil_park, "dil_periapsis": dil_m,
+        "net_earth_cost_s": float(t_earth[-1]) - baseline, "baseline_earth_s": baseline,
+        "skim_tau_s": skim, "skimming_fraction": skim / float(tau[-1]),
+        "dive_tau_s": tau_d, "dive_earth_s": t_d, "climb_tau_s": tau_up, "climb_earth_s": t_up,
+        "dive_from_rg": DIVE_FROM_RG, "climb_to_rg": CLIMB_TO_RG, "marks": marks,
+        "dv_leave_mann_c": b_in["dv1_c"], "dv_match_c": b_in["dv2_c"], "dv_climb_c": b_out["dv2_c"],
+        "energy_to_shed": b_in["energy_to_shed"],
+        "assist_match": imbh_assist(b_in["dv2_c"]), "assist_climb": imbh_assist(b_out["dv2_c"]),
+        "method": "kerr_geodesics_with_slingshots",
     }
 
 
@@ -361,52 +325,29 @@ def mass_drop_boost(
 def _plot_slingshot_and_plunge(sp: dict, pl: dict) -> Path:
     _apply_dark_style()
     fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(10.5, 9.0))
-
     tau_h = sp["tau"] / HOUR
-    marks = sp["marks"]
-
-    # Panel 1: Precision offset x = r - 1 (log scale) during the slingshot dive
-    ax1.plot(tau_h, sp["x_offset_rg"], color=PALETTE["amber"], lw=2.2, label="Radial offset x = r/r_g - 1")
-    ax1.axhline(
-        r_isco_prograde(GARGANTUA_DELTA) - 1.0,
-        color=PALETTE["alarm"],
-        ls="--",
-        lw=1.0,
-        label=f"Prograde ISCO (x = {r_isco_prograde(GARGANTUA_DELTA)-1:.2e})",
-    )
-    for key, label, col in [
-        ("periapsis", "Periapsis", PALETTE["ice"]),
-        ("tars_detach", "TARS detaches", PALETTE["green"]),
-        ("cooper_detach", "Cooper detaches", PALETTE["cyan"]),
-    ]:
-        ax1.axvline(marks[key] / HOUR, color=col, ls=":", lw=1.1, label=f"{label} ({marks[key]/HOUR:.2f} h)")
+    m = sp["marks"]
+    ax1.plot(tau_h, sp["x_offset_rg"], color=PALETTE["amber"], lw=2.2, label="r/r_g - 1 (Kerr geodesics + skim)")
+    ax1.axhline(r_isco_prograde(GARGANTUA_DELTA) - 1.0, color=PALETTE["alarm"], ls="--", lw=1.0, label="innermost stable orbit")
+    for key, label, col in [("periapsis", "onto the critical orbit", PALETTE["ice"]), ("tars_detach", "TARS detaches", PALETTE["green"]),
+                            ("cooper_detach", "Cooper detaches", PALETTE["cyan"]), ("skim_end", "Brand climbs out", PALETTE["purple"])]:
+        ax1.axvline(m[key] / HOUR, color=col, ls=":", lw=1.1, label=f"{label} ({m[key] / HOUR:.1f} h)")
     ax1.set_yscale("log")
-    ax1.set_ylabel("Radial offset x = r/r_g - 1")
-    ax1.set_title("Gargantua Slingshot Dive (51-Year Earth Cost) & Cooper's Plunge to the Event Horizon")
-    ax1.legend(loc="upper right", fontsize=8.2)
-
-    # Panel 2: Cumulative Earth time elapsed (years)
-    ax2.plot(tau_h, sp["t_earth"] / YEAR, color=PALETTE["ice"], lw=2.2, label="Elapsed Earth time t(tau) (years)")
-    ax2.axhline(SLINGSHOT_COST_S / YEAR, color=PALETTE["amber"], ls="--", lw=1.0, label="51-year net slingshot cost")
-    ax2.set_ylabel("Earth time elapsed (years)")
-    ax2.set_xlabel("Cooper proper time during slingshot pass (hours)")
+    ax1.set_ylabel("r/r_g - 1")
+    ax1.set_title("The slingshot: fall, skim the critical orbit (51 years on Earth), climb out")
+    ax1.legend(loc="upper right", fontsize=8)
+    ax2.plot(tau_h, sp["t_earth"] / YEAR, color=PALETTE["ice"], lw=2.2, label="Earth years elapsed (the Endurance)")
+    ax2.axhline(SLINGSHOT_COST_S / YEAR, color=PALETTE["amber"], ls="--", lw=1.0, label="51 years")
+    ax2.set_ylabel("Earth years")
+    ax2.set_xlabel("Cooper's / Brand's time since the dive began (hours)")
     ax2.legend(loc="upper left", fontsize=8.5)
-
-    # Panel 3: Cooper's plunge x(tau) from detach to the outer event horizon x_+
-    ax3.plot(pl["tau"], pl["x_offset_rg"] * 1e5, color=PALETTE["cyan"], lw=2.2, label="Cooper radial offset (r/r_g - 1) x 10^5")
-    ax3.axhline(
-        pl["x_horizon_rg"] * 1e5,
-        color=PALETTE["alarm"],
-        ls="--",
-        lw=1.2,
-        label=f"Outer event horizon x_+ = {pl['x_horizon_rg']:.3e} r_g",
-    )
+    ax3.plot(pl["tau"], pl["x_offset_rg"] * 1e5, color=PALETTE["cyan"], lw=2.2, label="Cooper: (r/r_g - 1) x 10^5")
+    ax3.axhline(pl["x_horizon_rg"] * 1e5, color=PALETTE["alarm"], ls="--", lw=1.2, label="horizon")
     ax3.scatter([pl["horizon_tau_s"]], [pl["x_horizon_rg"] * 1e5], color=PALETTE["alarm"], s=45, zorder=5,
-                label=f"Horizon crossing (tau = {pl['horizon_tau_s']:.1f} s)")
-    ax3.set_xlabel("Cooper proper time after Ranger detach (s)")
+                label=f"crosses at {pl['horizon_tau_s']:.1f} s of his time")
+    ax3.set_xlabel("Cooper's time after he detaches (s)")
     ax3.set_ylabel("(r / r_g - 1) x 10^5")
     ax3.legend(loc="upper right", fontsize=8.5)
-
     FIGURES.mkdir(parents=True, exist_ok=True)
     out = FIGURES / "ix_07_gargantua_slingshot.png"
     fig.tight_layout()
@@ -420,32 +361,29 @@ def main() -> None:
     pl = cooper_plunge()
     mb = mass_drop_boost()
     out = _plot_slingshot_and_plunge(sp, pl)
-    marks = sp["marks"]
-
-    print("=== IX-07: GARGANTUA SLINGSHOT, MASS SHEDDING & COOPER'S HORIZON PLUNGE ===")
-    print("1. Precision Kerr Geometry near r ~ 1 r_g (using x = r - 1 & one_minus_a2):")
-    print(f"   1 - a^2 = delta*(2-delta) : {one_minus_a2(GARGANTUA_DELTA):.6e} (no cancellation)")
-    print(f"   Outer horizon offset x_+  : {pl['x_horizon_rg']:.6e} r_g  (r_+ = 1 + {pl['x_horizon_rg']:.3e})")
-    print(f"   Prograde ISCO offset      : {r_isco_prograde(GARGANTUA_DELTA) - 1.0:.6e} r_g")
-    print(f"   Slingshot periapsis x_p   : {sp['r_periapsis_rg'] - 1.0:.6e} r_g  (dt/dtau = {sp['dil_periapsis']:,.1f})")
+    m = sp["marks"]
+    print("=== IX-07: THE GARGANTUA SLINGSHOT ===")
+    print("1. The pass (Kerr geodesics joined by changes of orbit):")
+    print(f"   Free fall from {sp['dive_from_rg']:.0f} r_g to the critical orbit : {sp['dive_tau_s'] / HOUR:.1f} h of ship time, "
+          f"{sp['dive_earth_s'] / YEAR:.2f} y on Earth")
+    print(f"   Skim at r = {sp['r_periapsis_rg']:.7f} r_g (dt/dtau = {sp['dil_periapsis']:,.0f}) : {sp['skim_tau_s'] / HOUR:.2f} h (solved)")
+    print(f"   Brand's climb back past {sp['dive_from_rg']:.0f} r_g         : {sp['climb_tau_s'] / HOUR:.1f} h, {sp['climb_earth_s'] / YEAR:.2f} y on Earth")
+    print(f"   Net Earth-time cost                 : {sp['net_earth_cost_s'] / YEAR:.6f} y (target 51)")
+    print(f"   TARS detaches at {m['tars_detach'] / HOUR:.2f} h, Cooper at {m['cooper_detach'] / HOUR:.2f} h, Brand climbs out at {m['skim_end'] / HOUR:.2f} h")
     print("")
-    print("2. Slingshot Pass (documented smooth-dive fallback in x = r - 1 solved for 51 y):")
-    print(f"   Total pass proper time    : {sp['tau'][-1]/HOUR:.2f} h (skimming fraction = {100*sp['skimming_fraction']:.1f}%)")
-    print(f"   Marks (Cooper tau)        : periapsis={marks['periapsis']/HOUR:.2f}h, "
-          f"tars_detach={marks['tars_detach']/HOUR:.2f}h, cooper_detach={marks['cooper_detach']/HOUR:.2f}h")
-    print(f"   Total Earth time elapsed  : {sp['t_earth'][-1]/YEAR:.4f} y  (parking baseline = {sp['baseline_earth_s']/HOUR:.2f} h)")
-    print(f"   Net Earth-time cost       : {sp['net_earth_cost_s']/YEAR:.6f} y ({fmt_duration(sp['net_earth_cost_s'])}, target = 51.000000 y)")
+    print("2. Changes of orbit (no rocket comes close):")
+    print(f"   Leave Mann's orbit {sp['dv_leave_mann_c']:.3f} c; match the critical orbit {sp['dv_match_c']:.3f} c "
+          f"(shed {100 * sp['energy_to_shed']:.0f}% of the energy); climb out {sp['dv_climb_c']:.3f} c")
+    for name, a in (("Matching", sp["assist_match"]), ("Climbing", sp["assist_climb"])):
+        print(f"   {name} slingshot: {a['mass_suns']:.0e} solar-mass black hole at {a['r_closest_m'] / 1e3:,.0f} km, "
+              f"tidal stretch {a['tidal_stretch_g']:.1f} g on a 30 m craft (approx)")
     print("")
-    print("3. Newton's Third Law Staging & Cooper's Plunge to the Horizon:")
-    print("   Rule                    : 'You have to leave something behind' — TARS & Cooper drop away.")
-    print(f"   Mass shed (Lander+Ranger) : {mb['mass_shed_kg']:,.0f} kg ({100*mb['mass_ratio_shed']:.1f}% of dry stack, approx)")
-    print(f"   Stage 1 (TARS/Lander 1) : +{mb['dv_stage1_tars_m_s']:,.1f} m/s before Lander 1 separation")
-    print(f"   Stage 2 (Cooper/Ranger) : +{mb['dv_stage2_cooper_m_s']:,.1f} m/s before Ranger 2 separation")
-    print(f"   Staged vs unstaged DV   : {mb['dv_m_s']:,.1f} m/s vs {mb['dv_without_drop_m_s']:,.1f} m/s "
-          f"(+{mb['dv_gain_from_drop_m_s']:,.1f} m/s gain from shedding dead mass)")
-    print(f"   Cooper plunge to r_+    : crosses horizon r_+ in finite proper time tau = {pl['horizon_tau_s']:.1f} s "
-          f"({pl['x_start_rg']*RG_GARG/1e3:,.0f} km above r_+)")
-    print(f"   Saved figure            : {out}")
+    print("3. Newton's third law: TARS and Cooper drop away")
+    print(f"   Mass shed {mb['mass_shed_kg']:,.0f} kg; staged rocket boost {mb['dv_m_s']:,.0f} m/s "
+          f"(+{mb['dv_gain_from_drop_m_s']:,.0f} m/s from shedding mass) = {mb['dv_m_s'] / 299792458.0:.1e} c, "
+          "tiny beside the slingshots")
+    print(f"   Cooper's fall: crosses the horizon after {pl['horizon_tau_s']:.1f} s of his own time")
+    print(f"   Saved figure : {out}")
 
 
 if __name__ == "__main__":

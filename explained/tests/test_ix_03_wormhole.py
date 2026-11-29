@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pytest
 
 import ix_03_wormhole as ix03
 
@@ -65,3 +66,18 @@ def test_lensing_rays_split_between_universes() -> None:
 def test_ix_03_main_writes_figure(tmp_path) -> None:
     ix03.main()
     assert (tmp_path / "ix_03_wormhole.png").exists()
+
+
+def test_lensing_tables_flat_limit_and_sphere_edge() -> None:
+    import math
+    from ix_03_wormhole import RHO_M, lensing_table, sky_direction
+
+    for t in (0.1, 0.3, 0.5):                       # a vanishing throat bends nothing
+        side, psi = sky_direction(-15_000.0, t, rho=1e-6)
+        assert side == 0 and psi == pytest.approx(t, abs=1e-9)
+    for l0 in (-15_000.0, -5_000.0, -1_800.0):      # the sphere's edge sits at asin(rho / r0)
+        tb = lensing_table(l0, n=512)
+        edge = tb["theta"][int(np.argmax(tb["side"] == 0))]
+        expect = math.asin(RHO_M / math.hypot(RHO_M, l0))
+        assert edge == pytest.approx(expect, abs=2 * (tb["theta"][1] - tb["theta"][0]))
+    assert np.all(lensing_table(0.0)["side"] == 1)    # inside the throat every ray goes through

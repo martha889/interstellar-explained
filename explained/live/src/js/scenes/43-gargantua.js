@@ -328,10 +328,13 @@
 
     // 3. Cached offscreen Gargantua render (black shadow, photon ring, gravitationally lensed disk)
     var rShadowPx = Math.max(11, 10.2 * M.s);
-    var sp = s43_getGargantuaSprite(rShadowPx, DPR);
-    var drawHalf = rShadowPx * sp.padFactor;
-    ctx.drawImage(sp.canvas, gx - drawHalf, gy - drawHalf, drawHalf * 2, drawHalf * 2);
+    if (!skyGargantuaRT(gx, gy, rShadowPx * 1.15, 0)) {   // ray-traced image (ix_04); sprite until it decodes
+      var sp = s43_getGargantuaSprite(rShadowPx, DPR);
+      var drawHalf = rShadowPx * sp.padFactor;
+      ctx.drawImage(sp.canvas, gx - drawHalf, gy - drawHalf, drawHalf * 2, drawHalf * 2);
+    }
     label("GARGANTUA (10⁸ M☉ · a = 1 − 1.3×10⁻¹⁴)", gx, gy + rShadowPx * 1.45 + 14, C.amber, "center");
+    text("ray-traced at a = 0.999 (ix_04)", gx, gy + rShadowPx * 1.45 + 27, { size: 9.5, color: C.faint, align: "center" });
 
     // 4. Wormhole exit gateway marker at start of track (-20.65, -130.38 -> 132 r_g)
     if (meta.trajX.length > 0) {

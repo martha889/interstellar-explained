@@ -8,8 +8,9 @@ Covers the Endurance's arrival on the far side of the wormhole in the system of
 Physics modelled here (following Kip Thorne, *The Science of Interstellar*,
 Ch. 6, 9, 17, 19):
   1. Gargantua's fundamental scales:
-       * Mass ``M = 1.0e8 M_sun`` (100 million solar masses), kept this large so
-         tidal gravity at Miller's orbit doesn't tear the planet apart.
+       * Mass ``M = 1.0e8 M_sun`` (100 million solar masses). Tides near the horizon
+         weaken as 1/M^2, so a big hole is gentler; even so, ix_05 shows Miller's
+         planet must be extraordinarily dense to survive them.
        * Gravitational radius ``r_g = GM/c^2 ~ 1.477e11 m ~ 0.987 AU``.
        * Light-crossing time ``t_g = GM/c^3 ~ 492.6 s``.
        * Dimensionless spin ``a/M = 1 - delta`` with ``delta = 1.3e-14`` (within
@@ -229,6 +230,156 @@ def disk_profile(n: int = 300) -> dict[str, np.ndarray | float | bool]:
         "r_out_rg": float(DISK_ROUT_RG),
         "approx": True,
     }
+
+
+# ---------------------------------------------------------------------------
+# A light-ray tracer: what Gargantua and its disk look like from far away
+# ---------------------------------------------------------------------------
+RENDER_SPIN = 0.999          # traced spin; 1 - 1.3e-14 is numerically intractable, the image barely differs
+RENDER_INCL_DEG = 84.0       # camera 6 degrees above the disk plane # approx
+RENDER_R_OBS = 500.0         # camera distance (r_g)
+RENDER_DISK_ROUT = 15.0      # outer edge of the glowing disk (r_g) # approx
+RENDER_HALF_WIDTH = 16.0     # half-width of the image (r_g on the sky)
+RENDER_EXPOSURE = 7.0        # tone-mapping exposure for brightness g^4 F # approx
+
+
+def _ray_rhs(r, th, pr, pth, L, a):
+    """Hamilton's equations for a photon (E = 1) in Boyer-Lindquist coordinates:
+    2 H Sigma = Delta p_r^2 + p_th^2 - P^2/Delta + (L/sin th - a sin th)^2, P = r^2 + a^2 - a L."""
+    s = np.maximum(np.abs(np.sin(th)), 1e-9)
+    c = np.cos(th)
+    sig = r * r + a * a * c * c
+    dlt = r * r - 2.0 * r + a * a
+    P = r * r + a * a - a * L
+    Wt = L / s - a * s
+    dr = dlt * pr / sig
+    dth = pth / sig
+    dpr = -((r - 1.0) * pr * pr - (2.0 * r * P * dlt - P * P * (r - 1.0)) / (dlt * dlt)) / sig
+    dpth = Wt * (L * c / (s * s) + a * c) / sig
+    return dr, dth, dpr, dpth
+
+
+def trace_rays(alpha, beta, a=RENDER_SPIN, incl_deg=RENDER_INCL_DEG, r_obs=RENDER_R_OBS,
+               r_in=None, r_out=RENDER_DISK_ROUT, max_steps=4000):
+    """Trace photons backwards from a distant camera through the Kerr metric.
+
+    alpha, beta: image-plane impact parameters (r_g). Each photon has E = 1, L = -alpha sin(i) and
+    Carter constant Q = beta^2 + cos^2(i)(alpha^2 - a^2). Returns, per ray: `hit` (crossed the disk
+    between r_in and r_out, the disk being opaque), `r_hit`, `L`, `captured` (fell into the hole).
+    """
+    alpha = np.asarray(alpha, dtype=float).ravel()
+    beta = np.asarray(beta, dtype=float).ravel()
+    th0 = math.radians(incl_deg)
+    if r_in is None:
+        r_in = _isco_for_spin(a)
+    r_h = 1.0 + math.sqrt(max(0.0, 1.0 - a * a))
+    L = -alpha * math.sin(th0)
+    n = alpha.size
+    r = np.full(n, r_obs)
+    th = np.full(n, th0)
+    pth = -beta.copy()
+    dlt0 = r_obs * r_obs - 2.0 * r_obs + a * a
+    P0 = r_obs * r_obs + a * a - a * L
+    W0 = L / math.sin(th0) - a * math.sin(th0)
+    pr = np.sqrt(np.maximum(0.0, (P0 * P0 / dlt0 - pth * pth - W0 * W0) / dlt0))
+    hit = np.zeros(n, dtype=bool)
+    captured = np.zeros(n, dtype=bool)
+    r_hit = np.full(n, np.nan)
+    act = np.arange(n)
+    for _ in range(max_steps):
+        if act.size == 0:
+            break
+        R, TH, PR, PTH, LL = r[act], th[act], pr[act], pth[act], L[act]
+        # integrate backwards in the affine parameter; shorter steps near the poles, where L/sin(th) is stiff
+        h = (-0.04 * (R - r_h) - 0.002) * np.clip(4.0 * np.abs(np.sin(TH)), 0.01, 1.0)
+        k1 = _ray_rhs(R, TH, PR, PTH, LL, a)
+        k2 = _ray_rhs(R + 0.5 * h * k1[0], TH + 0.5 * h * k1[1], PR + 0.5 * h * k1[2], PTH + 0.5 * h * k1[3], LL, a)
+        k3 = _ray_rhs(R + 0.5 * h * k2[0], TH + 0.5 * h * k2[1], PR + 0.5 * h * k2[2], PTH + 0.5 * h * k2[3], LL, a)
+        k4 = _ray_rhs(R + h * k3[0], TH + h * k3[1], PR + h * k3[2], PTH + h * k3[3], LL, a)
+        Rn = R + h / 6.0 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0])
+        THn = TH + h / 6.0 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])
+        PRn = PR + h / 6.0 * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2])
+        PTHn = PTH + h / 6.0 * (k1[3] + 2 * k2[3] + 2 * k3[3] + k4[3])
+        c0, c1 = np.cos(TH), np.cos(THn)
+        cross = (c0 * c1 <= 0.0) & (c0 != c1)
+        f = np.where(cross, c0 / np.where(cross, c0 - c1, 1.0), 0.0)
+        rc = R + f * (Rn - R)
+        on_disk = cross & (rc >= r_in) & (rc <= r_out)
+        r_hit[act[on_disk]] = rc[on_disk]
+        hit[act[on_disk]] = True
+        fell = Rn - r_h < 0.01
+        captured[act[fell & ~on_disk]] = True
+        r[act], th[act], pr[act], pth[act] = Rn, THn, PRn, PTHn
+        done = on_disk | fell | (Rn > r_obs * 1.05)
+        act = act[~done]
+    return {"hit": hit, "r_hit": r_hit, "L": L, "captured": captured, "unfinished": act.size}
+
+
+def _isco_for_spin(a: float) -> float:
+    """Prograde ISCO for a moderate spin a (M = 1), Bardeen, Press & Teukolsky (1972)."""
+    z1 = 1.0 + (1.0 - a * a) ** (1 / 3) * ((1.0 + a) ** (1 / 3) + (1.0 - a) ** (1 / 3))
+    z2 = math.sqrt(3.0 * a * a + z1 * z1)
+    return 3.0 + z2 - math.sqrt((3.0 - z1) * (3.0 + z1 + 2.0 * z2))
+
+
+def _blackbody_rgb(T):
+    """Approximate sRGB colour of a blackbody at temperature T (K), 0..1 (Tanner Helland's fit)."""
+    t = np.clip(np.asarray(T, dtype=float), 1000.0, 40000.0) / 100.0
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return _bb(t)
+
+
+def _bb(t):
+    r = np.where(t <= 66, 255.0, 329.698727446 * (t - 60) ** -0.1332047592)
+    g = np.where(t <= 66, 99.4708025861 * np.log(t) - 161.1195681661, 288.1221695283 * (t - 60) ** -0.0755148492)
+    b = np.where(t >= 66, 255.0, np.where(t <= 19, 0.0, 138.5177312231 * np.log(np.maximum(t - 10, 1e-9)) - 305.0447927307))
+    return np.clip(np.stack([r, g, b], axis=-1) / 255.0, 0.0, 1.0)
+
+
+def render_gargantua(nx: int = 720, ny: int = 360, a: float = RENDER_SPIN, incl_deg: float = RENDER_INCL_DEG) -> dict:
+    """Ray-trace Gargantua and a thin, opaque disk from r_in (ISCO) to RENDER_DISK_ROUT.
+
+    Each disk hit is coloured by its observed temperature g T(r) and brightness g^4 F(r), where
+    g = 1 / (u^t (1 - Omega L)) is the photon's redshift from an emitter on a circular orbit
+    (gravitational redshift plus Doppler), F(r) ~ r^-3 (1 - sqrt(r_in / r)) (approx disk profile) and
+    T ~ F^(1/4) peaking at DISK_T_PEAK_K. Rays that fall in are black; rays that escape are transparent.
+    Returns `rgba` (ny, nx, 4) floats and the image scale.
+    """
+    hw = RENDER_HALF_WIDTH
+    hh = hw * ny / nx
+    al, be = np.meshgrid(np.linspace(-hw, hw, nx), np.linspace(hh, -hh, ny))
+    r_in = _isco_for_spin(a)
+    res = trace_rays(al, be, a=a, incl_deg=incl_deg, r_in=r_in)
+    rgba = np.zeros((ny * nx, 4))
+    hit = res["hit"]
+    rh = res["r_hit"][hit]
+    Lh = res["L"][hit]
+    ut = (rh ** 1.5 + a) / (rh ** 0.75 * np.sqrt(rh ** 1.5 - 3.0 * np.sqrt(rh) + 2.0 * a))
+    omega = 1.0 / (rh ** 1.5 + a)
+    g = 1.0 / (ut * (1.0 - omega * Lh))
+    F = rh ** -3 * (1.0 - np.sqrt(r_in / rh))
+    rr = np.linspace(r_in, RENDER_DISK_ROUT, 4000)
+    Fmax = float(np.max(rr ** -3 * (1.0 - np.sqrt(r_in / rr))))
+    T = DISK_T_PEAK_K * (F / Fmax) ** 0.25 * g
+    inten = g ** 4 * F / Fmax
+    val = 1.0 - np.exp(-RENDER_EXPOSURE * inten)
+    rgba[hit, :3] = _blackbody_rgb(T)
+    rgba[hit, 3] = np.clip(val, 0.0, 1.0) ** 0.6     # dim disk lets the stars show through (display gamma)
+    rgba[res["captured"], 3] = 1.0          # the shadow: opaque black
+    return {"rgba": rgba.reshape(ny, nx, 4), "half_width_rg": hw, "half_height_rg": hh, "spin": a,
+            "incl_deg": incl_deg, "r_in": r_in, "r_out": RENDER_DISK_ROUT, "unfinished": res["unfinished"],
+            "g_min": float(g.min()) if g.size else None, "g_max": float(g.max()) if g.size else None}
+
+
+def gargantua_image_path(nx: int = 900, ny: int = 450, rerender: bool = False):
+    """Render once and cache the image as figures/ix_04_gargantua_render.png (the build reuses it)."""
+    from pathlib import Path
+    out = Path(__file__).resolve().parent / "figures" / "ix_04_gargantua_render.png"
+    if rerender or not out.exists():
+        img = render_gargantua(nx, ny)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        plt.imsave(out, np.clip(img["rgba"], 0.0, 1.0))
+    return out
 
 
 def plot_gargantua_system(radii: dict, orbits: dict, disk: dict):

@@ -167,3 +167,24 @@
     if (title) label(title.toUpperCase(), x + 8, y + 14, C.muted);
     return { x: x + 8, y: y + 22, w: w - 16, h: h - 30 };
   }
+
+  // The ray-traced Gargantua (ix_04.render_gargantua), decoded once from the embedded PNG.
+  // Drawn so its shadow has roughly radius rs (px); returns false until the image has decoded.
+  var skyRT = null;
+  function skyGargantuaRT(gx, gy, rs, tilt, alpha) {
+    var rd = T.gargantua && T.gargantua.render;
+    if (!rd) return false;
+    if (!skyRT) {
+      skyRT = new Image();
+      skyRT.onload = function () { state.dirty = true; };
+      skyRT.src = rd.src;
+    }
+    if (!skyRT.complete || !skyRT.naturalWidth) return false;
+    var halfW = rs * rd.half_width_rg / 4.3;           // the traced shadow spans ~4.3 r_g in radius
+    ctx.save();
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.translate(gx, gy); ctx.rotate(tilt || 0);
+    ctx.drawImage(skyRT, -halfW, -halfW / rd.aspect, halfW * 2, halfW * 2 / rd.aspect);
+    ctx.restore();
+    return true;
+  }

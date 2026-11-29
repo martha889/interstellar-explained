@@ -1,8 +1,9 @@
   // ---------- Scene: slingshot (46-slingshot.js) ----------
-  // The slingshot around Gargantua (ix_07). Act 1: the Endurance dives from its parking orbit toward
-  // the horizon. Act 2: it skims just outside the critical orbit, where one hour costs seven years on
-  // Earth; TARS's craft and then Cooper's detach, so the Endurance can climb out with less mass.
-  // Act 3: the camera stays with Cooper as he falls to the horizon (ix_07 cooper_plunge).
+  // The slingshot around Gargantua (ix_07). Act 1: a 42-hour free fall (Kerr geodesic) from Mann's
+  // distance down to Miller's depth, where a slingshot around a smaller black hole puts the Endurance
+  // on the critical circular orbit (approx). Act 2: the skim, where one hour costs seven years on Earth;
+  // TARS's craft and then Cooper's detach near the end. Act 3: the camera stays with Cooper as he falls
+  // to the horizon (ix_07 cooper_plunge) while Brand slingshots out toward Edmunds' planet.
   //
   // Gargantua is drawn as a thin accretion disk seen nearly edge-on, lensed over the top and under the
   // bottom of the shadow, with Doppler beaming (the approaching side brighter), which the film's render
@@ -174,12 +175,25 @@
     text(perMin >= 365.25 ? Math.round(perMin / 365.25).toLocaleString("en-US") + " years on Earth" : perMin >= 1 ? perMin.toFixed(1) + " days on Earth" : (dil ? (dil * 60).toFixed(0) + " s on Earth" : "no limit"), x0 + pw - 10, y0 + 118, { size: 12, color: accent, align: "right", font: "IBM Plex Mono, monospace" });
   }
 
+  // The smaller black hole used for the slingshots: a black disc with a thin photon ring and halo.
+  function s46_imbh(x, y, r) {
+    ctx.save();
+    var g = ctx.createRadialGradient(x, y, r, x, y, r * 4);
+    g.addColorStop(0, "rgba(200,220,255,0.22)"); g.addColorStop(1, "rgba(200,220,255,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(235,242,255,0.85)"; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(x, y, r * 1.08, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
   SCENES.slingshot = function (tau, dt) {
     var tr = T.slingshot, pl = tr.cooper_plunge, mb = tr.mass_drop_boost || {};
     var tS = EV["slingshot-start"].tau, tP = EV.periapsis.tau, tT = EV["tars-detach"].tau, tC = EV["cooper-detach"].tau, tH = EV.horizon.tau;
     var m = Math.min(W, H), now = performance.now();
     var t0Earth = sampleClock(tS).t || 0;
-    var act = tau < tP - 1200 ? 1 : tau < tC ? 2 : 3;
+    var tB = EV["brand-climb"] ? EV["brand-climb"].tau : tC + 180;
+    var act = tau < tP ? 1 : tau < tC ? 2 : 3;
 
     // depth of the Endurance (acts 1-2) or of Cooper (act 3)
     var xNow, logx;
@@ -207,11 +221,15 @@
     var tilt = -0.1 * (1 - u) - 0.04;
 
     drawStars();
-    s46_gargantua(gx, gy, rs, tilt + (reduceMotion ? 0 : 0.025 * Math.sin(now / 5200)), 1 - 0.5 * u * u);
+    // far away: the ray-traced image (ix_04); close in, where the hole fills the sky, the approximate near view
+    var rtA = act === 3 ? 0 : 1 - Math.max(0, Math.min(1, (u - 0.3) / 0.3));
+    var tiltNow = tilt + (reduceMotion ? 0 : 0.025 * Math.sin(now / 5200));
+    var rtOK = rtA > 0 && skyGargantuaRT(gx, gy, rs, tiltNow, rtA);
+    if (!rtOK || rtA < 1) s46_gargantua(gx, gy, rs, tiltNow, (1 - 0.5 * u * u) * (rtOK ? 1 - rtA : 1));
     s46_streaks(act === 3 ? 0.3 : u * u, now);
 
     // ----- the Endurance, with its docked craft firing -----
-    var ef = act === 3 ? f3 : 0;
+    var ef = act === 3 ? 0.25 * f3 + 0.75 * Math.max(0, Math.min(1, (tau - tB) / Math.max(1, tH - tB))) : 0;
     var ex = W * 0.5 - ef * W * 0.3 + (reduceMotion ? 0 : Math.sin(now / 900) * 2);
     var ey = H * 0.38 - ef * H * 0.5 + (reduceMotion ? 0 : Math.cos(now / 1100) * 2);
     var eF = m * 0.42 * (1 - 0.85 * ef);
@@ -228,7 +246,7 @@
       FX.craft("ranger", hub.x + 6 * craftS, hub.y + 12 * craftS, 0, 0.75 * craftS, { engine: tau < tP - 600, throttle: 0.9 });
     }
     if (act < 3) marker(ex - m * 0.17, ey - m * 0.07, C.amber, tau < tT ? "Endurance + Lander (TARS) + Ranger (Cooper)" : tau < tC ? "Endurance + Ranger (Cooper)" : "Endurance (Brand)", { dx: -10, dy: -8, align: "right" });
-    else if (ef < 0.6) marker(ex - 10, ey + 14, C.amber, "Brand, climbing out", { dx: -10, dy: 6, align: "right" });
+    else if (ef < 0.6) marker(ex - 10, ey + 14, C.amber, tau < tB ? "Brand, still on the critical orbit" : "Brand, slingshot out (+0.32 c)", { dx: -10, dy: 6, align: "right" });
 
     // ----- TARS's craft falling away -----
     if (tau >= tT) {
@@ -244,7 +262,16 @@
     }
     if (skyCrossed("s46tars", tau, tT)) { FX.shake(6); FX.flash("#ffe0b0", 0.14); FX.ping(hub.x, hub.y, C.amber); }
     if (skyCrossed("s46coop", tau, tC)) { FX.shake(8); FX.flash("#ffe0b0", 0.18); FX.ping(hub.x, hub.y, C.ice); }
-    if (skyCrossed("s46peri", tau, tP)) FX.ping(W * 0.5, topEdge, C.alarm);
+    if (tau > tP - 3 * 3600 && tau < tP + 900) {        // the slingshot onto the critical orbit
+      var qf = (tP - tau) / (3 * 3600);
+      var ix = W * 0.5 + qf * W * 0.55, iy = H * 0.2 + Math.abs(qf) * H * 0.08;
+      ctx.save(); ctx.globalAlpha = qf < 0 ? Math.max(0, 1 + qf * 12) : 1;
+      s46_imbh(ix, iy, Math.max(5, m * 0.02));
+      ctx.restore();
+      if (qf > 0.05 && ix < W - 230) label("SMALLER BLACK HOLE (10⁴ SUNS, APPROX)", ix + m * 0.04, iy - 6, C.ice);
+    }
+    if (skyCrossed("s46peri", tau, tP)) { FX.ping(W * 0.5, H * 0.38, C.ice); FX.flash("#dceaff", 0.18); FX.shake(5); }
+    if (skyCrossed("s46brand", tau, tB)) { FX.ping(W * 0.5 - W * 0.3 * Math.max(0, Math.min(1, (tau - tC) / Math.max(1, tH - tC))), H * 0.2, C.amber); }
 
     // ----- Cooper -----
     if (act === 3) {
@@ -275,8 +302,8 @@
     s46_scrims(Math.min(1, u * 1.4));
     var cl = sampleClock(tau);
     var dil = cl.dil || 1;
-    if (act === 1) s45_banner(u < 0.6 ? "DIVING TOWARD GARGANTUA" : "DEEP IN THE WELL: EARTH'S CLOCK IS RACING", u < 0.6 ? C.ice : C.amber, false);
-    else if (act === 2) s45_banner(tau < tT ? "SKIMMING THE HORIZON · 1 HOUR HERE = 7 YEARS ON EARTH" : "TARS DETACHES · COOPER NEXT", C.amber, tau >= tT);
+    if (act === 1) s45_banner(tP - tau < 3 * 3600 ? "SLINGSHOT AROUND A SMALLER BLACK HOLE: SHEDDING 0.30 c" : u < 0.6 ? "FREE FALL TOWARD GARGANTUA" : "DEEP IN THE WELL: EARTH'S CLOCK IS RACING", tP - tau < 3 * 3600 ? C.ice : u < 0.6 ? C.ice : C.amber, false);
+    else if (act === 2) s45_banner(tau < tT ? "ON THE CRITICAL ORBIT · 1 HOUR HERE = 7 YEARS ON EARTH" : "TARS DETACHES · COOPER NEXT", C.amber, tau >= tT);
     else s45_banner(f3 < 0.78 ? "COOPER FALLS TOWARD THE HORIZON · BRAND GOES ON" : "THE RANGER BREAKS UP · COOPER EJECTS", C.alarm, f3 >= 0.78);
     if (act === 3) s45_redPulse(0.35 + f3 * 0.65);
 
@@ -289,9 +316,11 @@
       ["Clock rate dt/dτ", cl.undefined ? "→ ∞" : dil >= 100 ? Math.round(dil).toLocaleString("en-US") + "×" : dil.toFixed(3) + "×", C.amber],
       [act === 3 ? "Cooper's time left" : "Real time in the dive", act === 3 ? Math.max(0, tH - tau).toFixed(0) + " s of " + pl.horizon_tau_s.toFixed(0) + " s" : Math.floor(sinceS / 3600) + " h " + pad(Math.floor(sinceS / 60) % 60, 2) + " min"]
     ];
+    var oc = tr.orbit_changes || {};
+    if (act === 1 && oc.dv_match_c) rows.push(["Slingshot at the bottom", "−" + oc.dv_match_c.toFixed(2) + " c (approx)", C.ice]);
     if (tau >= tT) rows.push(["Δv from shedding mass", "+" + Math.round(tau >= tC ? mb.dv_stage1_tars_m_s + mb.dv_stage2_cooper_m_s : mb.dv_stage1_tars_m_s) + " m/s (approx)", C.ice]);
     readout(rows);
     note(act === 3
       ? "Cooper's fall: " + pl.horizon_tau_s.toFixed(0) + " s by his own clock (Kerr geodesic, ix_07). Seen from far away his clock slows without limit at the horizon, so Earth time runs to infinity. Not to scale."
-      : "Dive depth from ix_07's smooth-dive model, solved so the full pass costs 51 years. Disk drawn with Doppler beaming (approaching side brighter), which the film left out. Not to scale.");
+      : "Kerr free fall to Miller's depth, a slingshot onto the critical orbit, a skim solved so the pass costs 51 years (ix_07). Far view ray-traced (ix_04); near view approximate. Not to scale.");
   };

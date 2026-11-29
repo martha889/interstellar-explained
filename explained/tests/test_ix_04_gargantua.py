@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 import ix_04_gargantua as ix04
 
@@ -56,3 +57,20 @@ def test_planet_orbits_and_disk_profile() -> None:
 def test_ix_04_main_writes_figure(tmp_path) -> None:
     ix04.main()
     assert (tmp_path / "ix_04_gargantua.png").exists()
+
+
+def test_ray_tracer_shadow_and_render() -> None:
+    import math
+    from ix_04_gargantua import render_gargantua, trace_rays
+
+    al = np.linspace(-8.0, 8.0, 321)                 # Schwarzschild shadow radius is 3 sqrt(3)
+    res = trace_rays(al, np.zeros_like(al), a=0.0, incl_deg=89.0, r_in=1e9, r_out=1e9 + 1)
+    cap = al[res["captured"]]
+    assert cap.max() == pytest.approx(3.0 * math.sqrt(3.0), abs=0.06)
+    assert cap.min() == pytest.approx(-3.0 * math.sqrt(3.0), abs=0.06)
+    img = render_gargantua(80, 40)
+    assert img["unfinished"] == 0
+    assert img["g_max"] > 1.0 > img["g_min"]          # Doppler: one side blueshifted, one redshifted
+    rgba = img["rgba"]
+    left, right = rgba[:, :40, 3].sum(), rgba[:, 40:, 3].sum()
+    assert left > right                               # the approaching side is brighter

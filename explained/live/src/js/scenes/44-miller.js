@@ -687,10 +687,15 @@
     }
 
     // 8. Prominent On-Canvas "Earth Years Passing" Counter (always visible throughout Miller scene)
-    var stageName = inDescent
-      ? "ORBITAL DESCENT"
+    var mkA = T.miller.marks.arrive, mkL = T.miller.marks.leave;
+    var stageName = (mkA && Math.abs(tau - mkA) < 1800)
+      ? "SLINGSHOT ONTO MILLER'S ORBIT"
+      : (mkL && Math.abs(tau - mkL) < 1800)
+      ? "SLINGSHOT OUT"
+      : inDescent
+      ? "FREE FALL TO MILLER'S DEPTH"
       : inLateAscent
-      ? "ORBITAL ASCENT"
+      ? "FREE FALL BACK UP"
       : tau >= marks.liftoff
       ? "EMERGENCY LIFTOFF"
       : tau >= marks.doyle
@@ -706,15 +711,19 @@
       ? "CREST AT RANGER (1.2 km)"
       : (waveDistKm > 0 ? Math.round(waveDistKm) + " km approaching" : Math.round(Math.abs(waveDistKm)) + " km passed");
 
+    var trn = T.miller.transfer || {};
+    var onSurface = tau >= marks.landing && tau < marks.liftoff + 600;
     readout([
       ["Dilation dt/dτ", Math.round(liveDil).toLocaleString("en-US") + "×", C.amber],
       ["Excursion Δt", "+" + earthY.toFixed(2) + " Earth y", C.ice],
       ["Earth clock", fmtEarth(clk.t), C.ice],
-      ["Wave train", waveStr, (isDoyleWindow || isWave1Window) ? C.alarm : C.fg],
+      onSurface ? ["Wave train", waveStr, (isDoyleWindow || isWave1Window) ? C.alarm : C.fg]
+                : ["Slingshots", (trn.dv_leave_c || 0.08).toFixed(2) + " c out, " + (trn.dv_arrive_c || 0.31).toFixed(2) + " c to match (approx)", C.ice],
       ["Status", stageName, isDoyleWindow ? C.alarm : C.amber]
     ]);
 
     note(
-      "Miller's water world (r = 1.000038 r_g, dt/dτ = 61,362, 1.30 g): 1 hour costs 7.00 years on Earth; 3.16 h surface stall costs 23 y 4 mo 8 d. Wave height & side view illustrative."
+      "Miller's planet (r = 1.000038 r_g, dt/dτ = 61,362): " + ((T.miller.transfer || {}).coast_tau_s / 86400 || 6.5).toFixed(1) + "-day Kerr free falls each way, slingshots at the bottom, " +
+      (T.miller.surface_tau_s / 3600).toFixed(1) + " h on the surface: 23 y 4 mo 8 d on Earth (ix_05). Side view and wave shape illustrative."
     );
   };

@@ -144,6 +144,156 @@ def endurance_parking_radius(delta: float = GARGANTUA_DELTA) -> float:
     return solve_circular_radius_for_dilation(ROMILLY_WAIT_S / ROMILLY_AGED_S, delta)
 
 
+# ---------------------------------------------------------------------------
+# Kerr equatorial orbits: circular orbits, free-fall legs between turning points, and burns.
+# Geometric units (M = 1). Near the horizon r - 1 is tiny (~4e-5 at Miller's orbit), so radii are
+# carried as x = r - 1 and the formulas are factorised to avoid cancellation.
+# ---------------------------------------------------------------------------
+def kerr_delta(x, delta: float = GARGANTUA_DELTA):
+    """Delta = r^2 - 2r + a^2 = x^2 - (1 - a^2), with r = 1 + x."""
+    return np.asarray(x, dtype=float) ** 2 - one_minus_a2(delta)
+
+
+def _s_minus_1(x):
+    """sqrt(1 + x) - 1 without cancellation."""
+    x = np.asarray(x, dtype=float)
+    return x / (np.sqrt(1.0 + x) + 1.0)
+
+
+def circular_EL(x, delta: float = GARGANTUA_DELTA):
+    """Specific energy E and angular momentum L of the prograde circular orbit at r = 1 + x.
+
+    E = (r^{3/2} - 2 r^{1/2} + a) / q,  L = (r^2 - 2a r^{1/2} + a^2) / q,
+    q = r^{3/4} sqrt(r^{3/2} - 3 r^{1/2} + 2a)   (Bardeen, Press & Teukolsky 1972),
+    using r^{3/2} - 3 r^{1/2} + 2 = (s - 1)^2 (s + 2) with s = sqrt(r).
+    """
+    x = np.asarray(x, dtype=float)
+    r = 1.0 + x
+    s, s1 = np.sqrt(r), _s_minus_1(x)
+    den = s1 * s1 * (s + 2.0) - 2.0 * delta
+    e_num = s1 * (s * s + s - 1.0) - delta
+    l_num = s1 * (s ** 3 + s * s + s - 1.0) + 2.0 * delta * s1 + delta * delta
+    q = r ** 0.75 * np.sqrt(den)
+    return e_num / q, l_num / q
+
+
+def zamo_velocity(x, E, L, delta: float = GARGANTUA_DELTA, radial_sign: float = 0.0):
+    """Lorentz factor and velocity (vphi, vr, units of c) of a particle with energy E and angular
+    momentum L at r = 1 + x, measured by the local zero-angular-momentum observer (ZAMO)."""
+    a = spin(delta)
+    x = float(x)
+    r = 1.0 + x
+    dlt = float(kerr_delta(x, delta))
+    A = (r * r + a * a) ** 2 - a * a * dlt
+    omega = 2.0 * a * r / A
+    alpha = math.sqrt(r * r * dlt / A)
+    gamma = (E - omega * L) / alpha
+    vphi = (L * r / math.sqrt(A)) / gamma
+    vr = radial_sign * math.sqrt(max(0.0, 1.0 - 1.0 / gamma ** 2 - vphi ** 2))
+    return gamma, vphi, vr
+
+
+def burn_dv(x, orbit_a: tuple, orbit_b: tuple, delta: float = GARGANTUA_DELTA) -> float:
+    """Speed change (fraction of c) to switch, at r = 1 + x, from orbit a to orbit b.
+
+    Each orbit is (E, L, radial_sign). The relative Lorentz factor of the two local velocities is
+    gamma_rel = gamma_a gamma_b (1 - v_a . v_b), and dv = sqrt(1 - 1/gamma_rel^2).
+    """
+    ga, pa, ra = zamo_velocity(x, orbit_a[0], orbit_a[1], delta, orbit_a[2])
+    gb, pb, rb = zamo_velocity(x, orbit_b[0], orbit_b[1], delta, orbit_b[2])
+    g_rel = ga * gb * (1.0 - (pa * pb + ra * rb))
+    return math.sqrt(max(0.0, 1.0 - 1.0 / g_rel ** 2))
+
+
+def orbit_from_turning_points(x_p: float, r_a: float, delta: float = GARGANTUA_DELTA) -> dict:
+    """Prograde equatorial geodesic with periapsis r_p = 1 + x_p and apoapsis r_a.
+
+    With y = L - aE the radial potential is R(r) = (E r^2 - a y)^2 - Delta (r^2 + y^2), so a turning
+    point at r gives E = [a y + sqrt(Delta (r^2 + y^2))] / r^2. Equating E at both turning points
+    leaves one equation for y.
+    """
+    from scipy.optimize import brentq
+
+    a = spin(delta)
+    r_p = 1.0 + x_p
+    d_p, d_a = float(kerr_delta(x_p, delta)), float(kerr_delta(r_a - 1.0, delta))
+
+    def e_at(y, r, d):
+        return (a * y + math.sqrt(d * (r * r + y * y))) / (r * r)
+
+    y = brentq(lambda yy: e_at(yy, r_a, d_a) - e_at(yy, r_p, d_p), 1e-9, 4.0 * math.sqrt(r_a) + 10.0, xtol=1e-15, rtol=1e-15)
+    E = e_at(y, r_a, d_a)
+    return {"E": E, "L": a * E + y, "y": y, "x_p": x_p, "r_a": r_a}
+
+
+def free_fall_leg(x_p: float, r_a: float, delta: float = GARGANTUA_DELTA, n: int = 6000) -> dict:
+    """Proper time, coordinate time, azimuth and dt/dtau along a free fall from apoapsis r_a down
+    to periapsis r_p = 1 + x_p (time-reverse it for a climb).
+
+    R(r) = (1 - E^2) r (r_a - r)(r - r_p)(r - r3), r3 = 2 y^2 / ((1 - E^2) r_a r_p). With
+    r = r_p + (r_a - r_p) cos^2(psi/2) the turning points drop out:
+    dtau/dpsi = r^{3/2} / sqrt((1 - E^2)(r - r3)). Along the orbit
+    dt/dtau = [E (r^2 + a^2) - 2 a y / r] / Delta and dphi/dtau = [a E + y (r - 2) / r] / Delta.
+    Times are returned in seconds (Gargantua's GM/c^3) and the grid is dense near periapsis.
+    """
+    o = orbit_from_turning_points(x_p, r_a, delta)
+    a, E, y = spin(delta), o["E"], o["y"]
+    r_p = 1.0 + x_p
+    one_m_e2 = (1.0 - E) * (1.0 + E)
+    r3 = 2.0 * y * y / (one_m_e2 * r_a * r_p)
+    s = np.linspace(0.0, 1.0, n)
+    psi = math.pi * (1.0 - (1.0 - s) ** 4)
+    c2 = np.cos(psi / 2.0) ** 2
+    x = x_p + (r_a - r_p) * c2
+    r = 1.0 + x
+    dtau_dpsi = r ** 1.5 / np.sqrt(one_m_e2 * (r - r3))
+    dlt = kerr_delta(x, delta)
+    ut = (E * (r * r + a * a) - 2.0 * a * y / r) / dlt
+    uphi = (a * E + y * (r - 2.0) / r) / dlt
+
+    def cumtrap(f):
+        return np.concatenate([[0.0], np.cumsum(0.5 * (f[1:] + f[:-1]) * np.diff(psi))])
+
+    tau = cumtrap(dtau_dpsi)
+    return {
+        "tau": tau * TG_GARG, "t": cumtrap(ut * dtau_dpsi) * TG_GARG, "phi": cumtrap(uphi * dtau_dpsi),
+        "x": x, "r": r, "dil": ut, "E": E, "L": o["L"], "y": y, "r3": r3, "x_p": x_p, "r_a": r_a,
+    }
+
+
+def transfer_budget(r_from: float, x_to: float, delta: float = GARGANTUA_DELTA) -> dict:
+    """Burns for a transfer between the circular orbit at r_from and the one at r = 1 + x_to:
+    dv1 drops (or raises) the far end of the orbit, dv2 matches the circular orbit at the near end."""
+    o = orbit_from_turning_points(x_to, r_from, delta)
+    Ec_far, Lc_far = (float(v) for v in circular_EL(r_from - 1.0, delta))
+    Ec_near, Lc_near = (float(v) for v in circular_EL(x_to, delta))
+    dv1 = burn_dv(r_from - 1.0, (Ec_far, Lc_far, 0.0), (o["E"], o["L"], 0.0), delta)
+    dv2 = burn_dv(x_to, (o["E"], o["L"], 0.0), (Ec_near, Lc_near, 0.0), delta)
+    return {"dv1_c": dv1, "dv2_c": dv2, "E_transfer": o["E"], "L_transfer": o["L"],
+            "E_circ_far": Ec_far, "E_circ_near": Ec_near,
+            "energy_to_shed": 1.0 - Ec_near / o["E"]}
+
+
+def imbh_assist(dv_c: float, mass_suns: float = 1.0e4, turn_deg: float = 60.0, craft_length_m: float = 30.0) -> dict:
+    """A slingshot around a smaller black hole (Thorne's suggestion; mass approx) that changes a
+    craft's velocity by dv_c (units of c).
+
+    Newtonian hyperbolic flyby (approx at these speeds): a turn by angle d changes the velocity by
+    dv = 2 v_inf sin(d/2), with closest approach r = (G m / v_inf^2)(1/sin(d/2) - 1). For a fixed dv the
+    closest approach is largest, r = G m / dv^2, at d = 60 degrees, which keeps tides gentlest.
+    """
+    gm = G * mass_suns * M_SUN
+    s = math.sin(math.radians(turn_deg) / 2.0)
+    dv = dv_c * C
+    v_inf = dv / (2.0 * s)
+    r_close = gm / v_inf ** 2 * (1.0 / s - 1.0)
+    return {
+        "dv_c": dv_c, "v_inf_c": v_inf / C, "turn_deg": turn_deg, "mass_suns": mass_suns,
+        "r_closest_m": r_close, "r_closest_rg": r_close / (gm / C ** 2),
+        "tidal_stretch_g": 2.0 * gm / r_close ** 3 * craft_length_m / G0, "approx": True,
+    }
+
+
 def fmt_duration(seconds: float) -> str:
     """Human-readable duration: '23 y 4 mo 8 d', '3 h 20 min', '41 s'."""
     s = float(seconds)

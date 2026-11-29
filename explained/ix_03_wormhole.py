@@ -159,6 +159,68 @@ def deflection_angle(b, rho: float = RHO_M):
     return np.array([_deflection_single(float(bi), rho) for bi in b_arr], dtype=float)
 
 
+# ---------------------------------------------------------------------------
+# What a camera near the wormhole sees: exact lensing tables for the viewer
+# ---------------------------------------------------------------------------
+LENS_FOV_DEG = 35.0                       # half-angle of the camera's field of view
+LENS_KEYFRAMES_KM = (15.0, 10.0, 7.0, 5.0, 3.5, 2.5, 1.8, 1.3, 1.0, 0.7, 0.4, 0.15)
+
+
+def _sweep_part(b: float, r_lo: float, r_hi: float, rho: float) -> float:
+    """Azimuth swept, |dphi| = b dr / (sqrt(r^2 - rho^2) sqrt(r^2 - b^2)), from r_lo to r_hi
+    (r_hi may be inf). r_lo is the larger of b and rho, where the integrand has a 1/sqrt
+    singularity; r = r_lo + s^2 removes it."""
+    def f(r):
+        return b / math.sqrt(max((r * r - rho * rho) * (r * r - b * b), 1e-300))
+    mid = r_lo * 2.0 if math.isinf(r_hi) else min(r_hi, r_lo * 2.0)
+    s_max = math.sqrt(max(mid - r_lo, 0.0))
+    near, _ = integrate.quad(lambda sv: 2.0 * sv * f(r_lo + sv * sv), 0.0, s_max, epsabs=1e-12, epsrel=1e-10, limit=200)
+    far = 0.0
+    if r_hi > mid:
+        far, _ = integrate.quad(f, mid, r_hi, epsabs=1e-12, epsrel=1e-10, limit=200)
+    return near + far
+
+
+def sky_direction(l0_m: float, theta: float, rho: float = RHO_M) -> tuple[int, float]:
+    """Where a ray leaving the camera at angle theta from the throat direction ends up.
+
+    The camera sits at proper distance |l0| from the throat and looks toward it. With
+    b = r(l0) sin(theta): if b < rho the ray goes through and ends in the other universe; if b > rho
+    it turns back at r = b. Returns (side, psi): side 1 = the other universe, psi measured from
+    straight ahead through the throat; side 0 = our universe, psi measured from the direction past
+    the wormhole. A negative psi means the opposite side of the image (the ray wrapped around).
+    """
+    r0 = math.hypot(rho, l0_m)
+    b = r0 * math.sin(theta)
+    if b < rho:
+        dphi = _sweep_part(b, rho, math.inf, rho) + (_sweep_part(b, rho, r0, rho) if r0 > rho else 0.0)
+        side, psi = 1, dphi
+    else:
+        dphi = _sweep_part(b, b, r0, rho) + _sweep_part(b, b, math.inf, rho)
+        side, psi = 0, math.pi - dphi
+    psi = math.atan2(math.sin(psi), math.cos(psi))
+    return side, psi
+
+
+def lensing_table(l0_m: float, n: int = 256, fov_deg: float = LENS_FOV_DEG, rho: float = RHO_M) -> dict:
+    """sky_direction for n angles from the image centre out to fov_deg (rays exactly at b = rho,
+    which circle the throat forever, are nudged off it)."""
+    th = np.linspace(0.0, math.radians(fov_deg), n)
+    side = np.zeros(n, dtype=int)
+    psi = np.zeros(n)
+    r0 = math.hypot(rho, l0_m)
+    for i, t in enumerate(th):
+        if abs(r0 * math.sin(t) - rho) < 1e-6 * rho:
+            t = t + 1e-5
+        side[i], psi[i] = sky_direction(l0_m, t, rho)
+    return {"l0_m": l0_m, "theta": th, "side": side, "psi": psi}
+
+
+def lensing_tables(keyframes_km=LENS_KEYFRAMES_KM, n: int = 256) -> list[dict]:
+    """Tables for the camera approaching the throat (the far side is the mirror image)."""
+    return [lensing_table(-k * 1000.0, n) for k in keyframes_km] + [lensing_table(0.0, n)]
+
+
 def lensing_rays(
     rho: float = RHO_M,
     l_start: float = 4.5 * RHO_M,

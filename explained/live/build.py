@@ -133,7 +133,9 @@ def build_events() -> list[dict]:
 
     # Miller excursion marks from ix_05.excursion_profile()
     t_mil_depart = t_parking + 1.0 * HOUR
+    t_mil_arrive = t_mil_depart + float(m_mil["arrive"])
     t_mil_landing = t_mil_depart + float(m_mil["landing"])
+    t_mil_leave = t_mil_depart + float(m_mil["leave"])
     t_wave1 = t_mil_depart + float(m_mil["wave1"])
     t_doyle = t_mil_depart + float(m_mil["doyle"])
     t_mil_liftoff = t_mil_depart + float(m_mil["liftoff"])
@@ -154,6 +156,7 @@ def build_events() -> list[dict]:
     t_periapsis = t_slingshot_start + float(m_slg["periapsis"])
     t_tars_detach = t_slingshot_start + float(m_slg["tars_detach"])
     t_cooper_detach = t_slingshot_start + float(m_slg["cooper_detach"])
+    t_brand_climb = t_slingshot_start + float(m_slg["skim_end"])
     t_horizon = t_cooper_detach + float(plg["tau"][-1])
 
     # Tesseract & Cooper Station
@@ -185,7 +188,9 @@ def build_events() -> list[dict]:
         ("parking", t_parking, "Endurance parks in orbit about 99 r_g out", "Parking orbit",
          "The Endurance establishes a safe parking orbit at ~99.2 r_g where time dilation is only 1.0154×.", True),
         ("miller-depart", t_mil_depart, "Ranger departs for Miller's planet", "Miller depart",
-         "Cooper, Brand and Doyle take the Ranger down, deep into Gargantua's gravity well; Romilly stays aboard.", True),
+         "Cooper, Brand and Doyle take the Ranger down; Romilly stays aboard. A slingshot around a smaller black hole (0.08 c) drops it into a free fall toward Gargantua (approx).", True),
+        ("miller-arrive", t_mil_arrive, "A second slingshot puts the Ranger on Miller's orbit", "Onto Miller's orbit",
+         "After 6.5 days of free fall (2 years on Earth), a slingshot sheds 0.31 c, 42% of the Ranger's energy, to match Miller's orbit (Thorne's suggestion; approx).", True),
         ("miller-landing", t_mil_landing, "Landing on Miller's water world", "Miller landing",
          "The Ranger touches down in knee-deep water where dt/dtau ≈ 61,362 (one hour equals seven Earth years).", True),
         ("wave1", t_wave1, "First 1.2 km tidal wave strikes", "Tidal wave",
@@ -194,6 +199,8 @@ def build_events() -> list[dict]:
          "Doyle is lost to the wave; Cooper and Brand must wait for the engines to drain.", True),
         ("miller-liftoff", t_mil_liftoff, "Liftoff from Miller's planet", "Miller liftoff",
          "With the engines drained and the next wave coming, the Ranger lifts off.", True),
+        ("miller-leave", t_mil_leave, "A slingshot sends the Ranger back up", "Climb out",
+         "Back in Miller's orbit, the reverse slingshot starts the 6.5-day climb to the Endurance (approx).", True),
         ("redock", t_redock, "Return to Endurance: Romilly 23 years older", "Redock",
          "Back at the Endurance (~99.2 r_g): 23 years, 4 months, 8 days have passed on Earth, and Romilly has aged about 23 years.", False),
         ("choose-mann", t_choose_mann, "Fuel for one more planet: Mann's", "Choose Mann",
@@ -215,13 +222,15 @@ def build_events() -> list[dict]:
         ("escape", t_escape, "Pulling the Endurance out of Mann's decaying orbit", "Orbit escape",
          "Docked at the hub, the crew uses the engines to pull the damaged Endurance away from Mann's planet.", True),
         ("slingshot-start", t_slingshot_start, "Fall toward Gargantua for the slingshot", "Slingshot start",
-         "With insufficient propellant left, Cooper commits the Endurance to a powered gravity-assist dive around Gargantua.", True),
-        ("periapsis", t_periapsis, "Slingshot periapsis near Gargantua: 51 years pass on Earth", "Periapsis",
-         "Skimming just outside the critical orbit, frame-dragging and intense gravitational redshift cost 51 Earth years.", False),
+         "Short of fuel, the Endurance drops out of its orbit at Mann's distance into a free fall toward Gargantua (a 0.11 c change of orbit; modelled as a slingshot, approx).", True),
+        ("periapsis", t_periapsis, "Onto the critical orbit: 1 hour costs 7 years", "Critical orbit",
+         "After 42 hours of free fall, a slingshot sheds 0.30 c to put the Endurance on the circular orbit at Miller's depth. Riding it for 6.7 hours, plus the dive and climb, costs 51 years on Earth.", True),
         ("tars-detach", t_tars_detach, "TARS detaches", "TARS detach",
-         "Its fuel spent in the slingshot, TARS's craft detaches and falls toward Gargantua to gather data, shedding mass for the Endurance.", True),
+         "Near the end of the skim, TARS's craft detaches and falls toward Gargantua to gather data, shedding mass for the Endurance.", True),
         ("cooper-detach", t_cooper_detach, "Cooper detaches", "Cooper detach",
-         "Cooper's craft detaches too: leaving that mass behind gives the Endurance enough Δv to reach Edmunds' planet (Newton's third law).", True),
+         "Cooper's craft detaches too, so the Endurance carries less mass (Newton's third law). The rocket boost is tiny next to the slingshot, but in the film it is the margin that matters.", True),
+        ("brand-climb", t_brand_climb, "Brand climbs out toward Edmunds' planet", "Brand climbs",
+         "A slingshot (0.32 c) lifts the Endurance off the critical orbit toward Edmunds' planet; the engines and the shed mass add only 1.7 km/s (approx).", True),
         ("horizon", t_horizon, "Cooper crosses Gargantua's event horizon", "Horizon",
          "Cooper ejects as his craft breaks up, and falls through the horizon r_+ in a finite time by his own clock.", True),
         ("tesseract", t_tesseract, "Inside the tesseract (Earth time undefined)", "Tesseract",
@@ -287,11 +296,13 @@ def build_phases(events: list[dict]) -> tuple[list[dict], list[list[float]]]:
         # Phase 4: gargantua (2d+1h, 20 s -> cumulative 110 s)
         (ev["parking"], 103.0),
         (ev["miller-depart"], 110.0),
-        # Phase 5: miller (~4.16h, 70 s -> cumulative 180 s)
-        (ev["miller-landing"], 124.0),
-        (ev["wave1"], 138.0),
-        (ev["doyle"], 150.0),
-        (ev["miller-liftoff"], 166.0),
+        # Phase 5: miller (~13 days: 6.5-day falls each way and 2.4 h on the surface, 70 s -> cumulative 180 s)
+        (ev["miller-arrive"], 119.0),
+        (ev["miller-landing"], 123.0),
+        (ev["wave1"], 136.0),
+        (ev["doyle"], 148.0),
+        (ev["miller-liftoff"], 164.0),
+        (ev["miller-leave"], 168.0),
         (ev["redock"], 180.0),
         # Phase 6: return (60d+2h, 25 s -> cumulative 205 s)
         (ev["choose-mann"], 190.0),
@@ -309,11 +320,12 @@ def build_phases(events: list[dict]) -> tuple[list[dict], list[list[float]]]:
         (ev["spin-dock"] + 0.39 * (ev["escape"] - ev["spin-dock"]), 287.0),     # despun
         (ev["escape"], 292.0),
         (ev["slingshot-start"], 295.0),
-        # Phase 8: slingshot (~5.55h Cooper time, 80 s -> cumulative 375 s); the deep part is slowed
-        (ev["slingshot-start"] + 1.8 * 3600.0, 310.0),
-        (ev["periapsis"], 322.0),
+        # Phase 8: slingshot (42 h dive, 6.7 h skim, Cooper's 187 s fall; 80 s -> cumulative 375 s)
+        (ev["slingshot-start"] + 0.85 * (ev["periapsis"] - ev["slingshot-start"]), 305.0),
+        (ev["periapsis"], 314.0),
         (ev["tars-detach"], 334.0),
-        (ev["cooper-detach"], 346.0),
+        (ev["cooper-detach"], 340.0),
+        (ev["brand-climb"], 370.0),
         (ev["horizon"], 375.0),
         # Phase 9: tesseract (~1d+55m, 40 s -> cumulative 415 s)
         (ev["tesseract"], 382.0),
@@ -334,6 +346,22 @@ def build_phases(events: list[dict]) -> tuple[list[dict], list[list[float]]]:
 # ---------------------------------------------------------------------------
 # Relativistic clock model wired to ix_00, ix_04, ix_05, ix_07 & common
 # ---------------------------------------------------------------------------
+def _thin(tau: np.ndarray, must: list[float], keep_every: int = 8, min_gap: float = 1.0) -> np.ndarray:
+    """Indices of a thinned sample of tau that keeps the ends, every keep_every-th point and the
+    samples nearest the given marks (the clock is interpolated linearly in the page)."""
+    tau = np.asarray(tau, dtype=float)
+    marks = {int(np.argmin(np.abs(tau - m))) for m in must} | {0, len(tau) - 1}
+    idx = sorted(set(range(0, len(tau), keep_every)) | marks)
+    out = []
+    for i in idx:                                   # at least min_gap apart (marks win)
+        if out and tau[i] - tau[out[-1]] < min_gap:
+            if i in marks and out[-1] not in marks:
+                out[-1] = i
+            continue
+        out.append(i)
+    return np.array(out)
+
+
 def build_clock(events: list[dict]) -> dict:
     ev = {e["id"]: e["tau"] for e in events}
     end_tau = ev["depart-edmunds"] + 3600.0
@@ -388,28 +416,10 @@ def build_clock(events: list[dict]) -> dict:
     t_cur = append_segment(park_knots, np.full_like(park_knots, dil_park), t_cur)
 
     # 3. Miller excursion: real ix_05.excursion_profile() retimed onto mission event taus
-    m_mil = mil["marks"]
-    mil_tau_raw = np.unique(np.concatenate([mil["tau"], [m_mil["wave1"], m_mil["doyle"]]]))
-    mil_dil_raw = np.interp(mil_tau_raw, mil["tau"], mil["dil"])
-    mil_dt_raw = ix_00.earth_time(mil_tau_raw, mil_dil_raw)
-    sim_knots_mil = [
-        m_mil["depart"],
-        m_mil["landing"],
-        m_mil["wave1"],
-        m_mil["doyle"],
-        m_mil["liftoff"],
-        m_mil["redock"],
-    ]
-    real_knots_mil = [
-        ev["miller-depart"],
-        ev["miller-landing"],
-        ev["wave1"],
-        ev["doyle"],
-        ev["miller-liftoff"],
-        ev["redock"],
-    ]
-    taus_mil = retime(mil_tau_raw, sim_knots_mil, real_knots_mil)
-    t_cur = append_segment(taus_mil, mil_dil_raw, t_cur, dt_seg=mil_dt_raw)
+    # The module's own Earth-time integral (accurate through the dense periapsis region), thinned out
+    mil_idx = _thin(mil["tau"], list(mil["marks"].values()))
+    t_cur = append_segment(ev["miller-depart"] + mil["tau"][mil_idx], mil["dil"][mil_idx], t_cur,
+                           dt_seg=mil["t_earth"][mil_idx])
 
     # 4. Redock & transit at parking dilation, then Mann's planet dilation from ix_00.dilation_table() / ix_04
     transit_mann_knots = np.array([
@@ -448,22 +458,14 @@ def build_clock(events: list[dict]) -> dict:
     #    The Endurance (Brand) finishes the pass; its full Earth-time cost (51 y net) sets the Earth date
     #    when the pass ends, which is what the rescue date is measured from.
     m_slg = slg["marks"]
-    slg_tau_raw = np.unique(
-        np.concatenate([slg["tau"], [m_slg["periapsis"], m_slg["tars_detach"], m_slg["cooper_detach"]]])
-    )
-    slg_dil_raw = np.interp(slg_tau_raw, slg["tau"], slg["dil"])
-    slg_dt_raw = ix_00.earth_time(slg_tau_raw, slg_dil_raw)
-    keep = slg_tau_raw <= m_slg["cooper_detach"] + 1e-6
-    taus_slg = retime(
-        slg_tau_raw[keep],
-        [0.0, m_slg["periapsis"], m_slg["tars_detach"], m_slg["cooper_detach"]],
-        [ev["slingshot-start"], ev["periapsis"], ev["tars-detach"], ev["cooper-detach"]],
-    )
-    t_at_detach = append_segment(taus_slg, slg_dil_raw[keep], t_before_slingshot, dt_seg=slg_dt_raw[keep])
+    keep = slg["tau"] <= m_slg["cooper_detach"] + 1e-6
+    slg_idx = _thin(slg["tau"][keep], [m_slg["periapsis"], m_slg["tars_detach"], m_slg["cooper_detach"]])
+    t_at_detach = append_segment(ev["slingshot-start"] + slg["tau"][keep][slg_idx], slg["dil"][keep][slg_idx],
+                                 t_before_slingshot, dt_seg=slg["t_earth"][keep][slg_idx])
     plg = ix_07.cooper_plunge()
     plg_tau = np.asarray(plg["tau"])[:-1]           # the last sample sits on r_+, where dt/dtau is infinite
     plg_dil = np.asarray(plg["dil"])[:-1]
-    t_end_slingshot = t_before_slingshot + float(slg_dt_raw[-1])   # Brand, at the end of the full pass
+    t_end_slingshot = t_before_slingshot + float(slg["t_earth"][-1])   # Brand, at the end of the full pass
     # The far-away reading for Cooper's position runs to infinity at the horizon. Show it until it
     # reaches the date Brand finishes the pass; after that Earth time is "outside time" for Cooper.
     plg_dt = ix_00.earth_time(plg_tau, plg_dil)
@@ -1067,38 +1069,35 @@ def track_solar(ev: dict) -> dict:
     )
 
 
+def _lens_tables() -> dict:
+    """Exact Ellis-wormhole lensing tables (ix_03.sky_direction) for the camera approaching the throat."""
+    tabs = ix_03.lensing_tables()
+    return dict(
+        fov_deg=ix_03.LENS_FOV_DEG,
+        keyframes=[dict(l_km=round(abs(t["l0_m"]) / 1000.0, 3), side=[int(v) for v in t["side"]], psi=r1(t["psi"], 4))
+                   for t in tabs],
+        note="theta from the image centre (0..fov, uniform) -> side (1 = the other galaxy) and sky angle psi; negative psi = opposite side of the image",
+    )
+
+
+def _gargantua_render() -> dict:
+    """The ray-traced image of Gargantua (ix_04.render_gargantua, cached as a PNG) as a data URI."""
+    path = ix_04.gargantua_image_path()
+    data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+    return dict(src="data:image/png;base64," + data, half_width_rg=ix_04.RENDER_HALF_WIDTH,
+                aspect=2.0, spin=ix_04.RENDER_SPIN, incl_deg=ix_04.RENDER_INCL_DEG,
+                note="Ray-traced at a = 0.999 (the film's 1 - 1.3e-14 is numerically intractable); thin disk with redshift and Doppler beaming")
+
+
 def track_wormhole(ev: dict) -> dict:
     emb = ix_03.embedding_profile(n=201)
     tr_wh = ix_03.transit(n=201)
-    lr = ix_03.lensing_rays()
 
     taus = retime(tr_wh["t"], [0.0, float(tr_wh["t"][-1])], [ev["wormhole-enter"], ev["wormhole-exit"]])
     l_km = tr_wh["l"] / 1000.0
     r_km = tr_wh["r"] / 1000.0
     z_km = tr_wh["z"] / 1000.0
     rho_m = float(tr_wh["rho"])
-
-    rays_out = []
-    for ray in lr["rays"]:
-        idx = np.unique(np.r_[np.arange(0, len(ray["x"]), 2), len(ray["x"]) - 1])
-        b_val = float(ray["b"])
-        defl = float(ix_03.deflection_angle(b_val, rho=rho_m))
-        rays_out.append(
-            dict(
-                b_m=round(b_val, 1),
-                b_km=round(b_val / 1000.0, 3),
-                b_rho=round(b_val / rho_m, 3),
-                side=str(ray["side"]),
-                deflection_rad=round(defl, 4) if math.isfinite(defl) else None,
-                x_m=r1(ray["x"][idx], 1),
-                y_m=r1(ray["y"][idx], 1),
-                x_km=r1(ray["x"][idx] / 1000.0, 3),
-                y_km=r1(ray["y"][idx] / 1000.0, 3),
-                l_km=r1(ray["l"][idx] / 1000.0, 3),
-                r_km=r1(ray["r"][idx] / 1000.0, 3),
-                phi=r1(ray["phi"][idx], 4),
-            )
-        )
 
     b_curve = np.array([1.005, 1.01, 1.02, 1.05, 1.1, 1.2, 1.35, 1.5, 1.75, 2.0, 2.5, 3.0]) * rho_m
     defl_curve = ix_03.deflection_angle(b_curve, rho=rho_m)
@@ -1144,7 +1143,7 @@ def track_wormhole(ev: dict) -> dict:
         z_km=r1(z_km, 3),
         embedding=embedding_dict,
         transit=transit_dict,
-        lensing_rays=rays_out,
+        lens=_lens_tables(),
         deflection_curve=dict(
             b_rho=r1(b_curve / rho_m, 4),
             b_m=r1(b_curve, 1),
@@ -1258,6 +1257,7 @@ def track_gargantua(ev: dict) -> dict:
             tele("r_rg", "Orbital radius", "r_g", taus, r_arr, 1),
             tele("dil", "Time dilation dt/dτ", "×", taus, d_arr, 4),
         ],
+        render=_gargantua_render(),
         note="Gargantua Kerr system (M = 10^8 M_sun, a = 1 - 1.3e-14): Endurance parking orbit at 99.21 r_g and 60-day transfer to Mann's elliptical orbit (ix_04).",
     )
 
@@ -1267,19 +1267,16 @@ def track_miller(ev: dict) -> dict:
     m = ex["marks"]
     td = ix_05.tidal_estimate()
 
-    # Include exact mark timestamps and decimate interior by stride 2 (~401 samples)
-    base_tau = ex["tau"][::2]
-    if base_tau[-1] != ex["tau"][-1]:
-        base_tau = np.append(base_tau, ex["tau"][-1])
-    tau_rel = np.unique(np.concatenate([base_tau, list(m.values())]))
+    # Thinned samples of the module's profile; Earth time from its own integral
+    tau_rel = ex["tau"][_thin(ex["tau"], list(m.values()), keep_every=24)]
     dil_arr = np.interp(tau_rel, ex["tau"], ex["dil"])
-    t_earth_s = ix_00.earth_time(tau_rel, dil_arr)
+    t_earth_s = np.interp(tau_rel, ex["tau"], ex["t_earth"])
     t_earth_y = t_earth_s / YEAR
     r_rg_arr = np.interp(tau_rel, ex["tau"], ex["r_rg"])
-
-    sim_knots = [m["depart"], m["landing"], m["wave1"], m["doyle"], m["liftoff"], m["redock"]]
-    real_knots = [ev["miller-depart"], ev["miller-landing"], ev["wave1"], ev["doyle"], ev["miller-liftoff"], ev["redock"]]
-    taus = retime(tau_rel, sim_knots, real_knots)
+    x_off_arr = np.interp(tau_rel, ex["tau"], ex["x"])
+    taus = ev["miller-depart"] + tau_rel
+    trn = ex["transfer"]
+    rw = ix_05.rocking_waves()
 
     # Wave profile evaluated across the excursion proper-time samples
     wp_time = ix_05.wave_profile(tau_rel)
@@ -1322,6 +1319,8 @@ def track_miller(ev: dict) -> dict:
         "wave1": round(float(ev["wave1"]), 1),
         "doyle": round(float(ev["doyle"]), 1),
         "liftoff": round(float(ev["miller-liftoff"]), 1),
+        "arrive": round(float(ev["miller-arrive"]), 1),
+        "leave": round(float(ev["miller-leave"]), 1),
         "redock": round(float(ev["redock"]), 1),
     }
     marks_rel = {k: round(float(v), 2) for k, v in m.items()}
@@ -1354,6 +1353,7 @@ def track_miller(ev: dict) -> dict:
         x=r1(x_vis, 2),
         y=r1(y_vis, 2),
         r_rg=r1(r_rg_arr, 7),
+        x_offset_rg=[float(f"{v:.6g}") for v in x_off_arr],
         dil=r1(dil_arr, 2),
         t_earth=r1(t_earth_s, 1),
         t_earth_s=r1(t_earth_s, 1),
@@ -1362,13 +1362,26 @@ def track_miller(ev: dict) -> dict:
         marks_rel_s=marks_rel,
         wave_profile=wave_dict,
         tidal=tidal_dict,
+        transfer=dict(
+            coast_tau_s=round(trn["coast_tau_s"], 1), coast_earth_s=round(trn["coast_earth_s"], 1),
+            dv_leave_c=round(trn["budget"]["dv1_c"], 4), dv_arrive_c=round(trn["budget"]["dv2_c"], 4),
+            energy_to_shed=round(trn["budget"]["energy_to_shed"], 4),
+            assist_mass_suns=trn["assist_arrive"]["mass_suns"],
+            assist_closest_km=round(trn["assist_arrive"]["r_closest_m"] / 1e3, 0),
+            assist_tidal_g=round(trn["assist_arrive"]["tidal_stretch_g"], 2), approx=True,
+        ),
+        rocking=dict(
+            interval_s=round(rw["interval_s"], 1), period_s=round(rw["rocking_period_s"], 1),
+            amplitude_deg=round(rw["rocking_amplitude_deg"], 4), b_minus_a_over_c=round(rw["b_minus_a_over_c"], 5),
+            bore_speed_m_s=round(rw["bore_speed_m_s"], 1), approx=True,
+        ),
         approx=True,
         telemetry=[
             tele("dil", "Time dilation dt/dτ", "×", taus, dil_arr, 0),
             tele("t_earth_y", "Earth time elapsed on excursion", "y", taus, t_earth_y, 2),
             tele("wave_h", "Water height at Ranger", "m", taus, wp_time["height_m"], 1),
         ],
-        note="Excursion to Miller's water world (r = 1.0000376 r_g, dt/dtau = 61,362): 4.16 hours of Cooper time cost 23 y 4 mo 8 d on Earth (ix_05).",
+        note=f"To Miller's planet and back: {trn['coast_tau_s'] / DAY:.1f}-day Kerr free falls each way joined by slingshots, and {ex['surface_tau_s'] / 3600:.1f} h on the surface; 23 y 4 mo 8 d pass on Earth (ix_05).",
     )
 
 
@@ -1508,17 +1521,17 @@ def track_slingshot(ev: dict) -> dict:
     mb = ix_07.mass_drop_boost()
 
     m_sp = sp["marks"]
-    idx_p = np.unique(np.r_[np.arange(0, len(sp["tau"]), 2), len(sp["tau"]) - 1])
-    for mk_v in m_sp.values():
-        idx_mk = int(np.argmin(np.abs(sp["tau"] - float(mk_v))))
-        idx_p = np.unique(np.append(idx_p, idx_mk))
+    idx_p = _thin(sp["tau"], list(m_sp.values()), keep_every=24)
 
     tau_sp_sub = sp["tau"][idx_p]
+    # 1:1 in time until Brand climbs out; her 19-hour climb is then squeezed (for drawing only) into
+    # the seconds before Cooper reaches the horizon, where his timeline leaves for the tesseract.
     sim_knots_sp = [
         0.0,
         float(m_sp["periapsis"]),
         float(m_sp["tars_detach"]),
         float(m_sp["cooper_detach"]),
+        float(m_sp["skim_end"]),
         float(sp["tau"][-1]),
     ]
     real_knots_sp = [
@@ -1526,9 +1539,12 @@ def track_slingshot(ev: dict) -> dict:
         ev["periapsis"],
         ev["tars-detach"],
         ev["cooper-detach"],
+        ev["brand-climb"],
         ev["horizon"],
     ]
     taus = retime(tau_sp_sub, sim_knots_sp, real_knots_sp)
+    ok = np.concatenate([[True], np.diff(np.round(taus, 1)) > 0])     # the squeezed climb is sampled sparsely
+    idx_p, tau_sp_sub, taus = idx_p[ok], tau_sp_sub[ok], taus[ok]
 
     r_rg_sub = sp["r_rg"][idx_p]
     x_off_sub = sp["x_offset_rg"][idx_p]
@@ -1578,6 +1594,7 @@ def track_slingshot(ev: dict) -> dict:
         "periapsis": round(float(ev["periapsis"]), 1),
         "tars_detach": round(float(ev["tars-detach"]), 1),
         "cooper_detach": round(float(ev["cooper-detach"]), 1),
+        "brand_climb": round(float(ev["brand-climb"]), 1),
         "horizon": round(float(ev["horizon"]), 1),
     }
 
@@ -1631,6 +1648,15 @@ def track_slingshot(ev: dict) -> dict:
         pass_profile=pass_dict,
         cooper_plunge=plunge_dict,
         mass_drop_boost=mass_drop_dict,
+        orbit_changes=dict(
+            dive_from_rg=sp["dive_from_rg"], climb_to_rg=sp["climb_to_rg"],
+            dive_tau_s=round(sp["dive_tau_s"], 1), dive_earth_s=round(sp["dive_earth_s"], 1),
+            skim_tau_s=round(sp["skim_tau_s"], 1), climb_tau_s=round(sp["climb_tau_s"], 1),
+            dv_leave_mann_c=round(sp["dv_leave_mann_c"], 4), dv_match_c=round(sp["dv_match_c"], 4),
+            dv_climb_c=round(sp["dv_climb_c"], 4), energy_to_shed=round(sp["energy_to_shed"], 4),
+            assist_closest_km=round(sp["assist_match"]["r_closest_m"] / 1e3, 0),
+            assist_tidal_g=round(sp["assist_match"]["tidal_stretch_g"], 2), approx=True,
+        ),
         approx=True,
         telemetry=[
             # Cooper's own path: the pass until he detaches, then his fall (last sample, at r_+, dropped)
@@ -1638,7 +1664,7 @@ def track_slingshot(ev: dict) -> dict:
             tele("logdil", "log10 dt/dτ, Cooper", "", coop_tau, np.log10(coop_dil), 2),
             tele("t_earth_y", "Slingshot Earth time (Endurance)", "y", taus, t_earth_y_sub, 2),
         ],
-        note="Powered slingshot dive to x_p = r/r_g - 1 = 3.76e-5 (51.00 Earth years net cost), TARS/Cooper staging (+2,423 m/s), and Cooper's 187.2 s plunge across r_+ (ix_07).",
+        note=f"Kerr free fall from {sp['dive_from_rg']:.0f} r_g to Miller's depth ({sp['dive_tau_s'] / 3600:.0f} h), a {sp['skim_tau_s'] / 3600:.1f} h skim of the critical orbit, Brand's climb: 51 years on Earth in all; Cooper's fall to r_+ takes 187 s (ix_07).",
     )
 
 
@@ -1961,9 +1987,11 @@ def validate(d: dict) -> None:
     check_aligned_monotonic("tracks.solar", T["solar"], "tau", ("x_au", "y_au", "earth_x_au", "earth_y_au", "mars_x_au", "mars_y_au", "saturn_x_au", "saturn_y_au"))
     check_aligned_monotonic("tracks.wormhole", T["wormhole"], "tau", ("l_m", "r_m", "z_m", "l_km", "r_km", "z_km"))
     check_aligned_monotonic("tracks.wormhole.embedding", T["wormhole"]["embedding"], "l_m", ("r_m", "z_m", "l_km", "r_km", "z_km"))
-    assert len(T["wormhole"]["lensing_rays"]) >= 5
-    for ray in T["wormhole"]["lensing_rays"]:
-        assert len(ray["x_km"]) == len(ray["y_km"]) == len(ray["l_km"]) == len(ray["r_km"]) > 2
+    lens = T["wormhole"]["lens"]
+    assert len(lens["keyframes"]) >= 5
+    for kf in lens["keyframes"]:
+        assert len(kf["side"]) == len(kf["psi"]) > 50
+    assert T["gargantua"]["render"]["src"].startswith("data:image/png;base64,")
     check_aligned_monotonic("tracks.gargantua", T["gargantua"], "tau", ("x_rg", "y_rg", "r_rg", "dil"))
     check_aligned_monotonic("tracks.gargantua.disk_profile", T["gargantua"]["disk_profile"], "r_rg", ("r_m", "temperature_k", "brightness"))
     for ok_name, orb in T["gargantua"]["planet_orbits"].items():
