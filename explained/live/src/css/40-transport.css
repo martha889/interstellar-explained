@@ -31,6 +31,7 @@
 .ticks i { position: absolute; top: 10px; width: 1px; height: 18px; background: var(--muted); opacity: 0.7; }
 .ticks i.major { background: var(--fg); opacity: 0.9; }
 .ticks span { position: absolute; top: -2px; transform: translateX(-50%); font-family: var(--font-display); font-weight: 600; font-size: 10.5px; letter-spacing: 0.05em; color: var(--muted); white-space: nowrap; }
+.ticks span.tick-collide, .ticks span[hidden] { display: none !important; }
 .progress { position: absolute; top: 8px; width: 2px; height: 22px; background: var(--amber); box-shadow: 0 0 6px rgba(242, 177, 60, 0.7); pointer-events: none; }
 .scrub input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .scrub input:focus-visible + .focusring { outline: 2px solid var(--amber); outline-offset: 2px; }
