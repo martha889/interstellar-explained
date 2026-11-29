@@ -537,7 +537,7 @@ def build_captions(events: list[dict]) -> list[dict]:
         (ev["explosion"] - 3000, "Narration", "Cooper and Brand race back up to the Endurance, far behind Mann.", True),
         (ev["mann-dock"], "Narration", "Mann docks, but the lock won't seal. Cooper warns him not to open the hatch.", False),
         (ev["explosion"], "Narration", "Mann opens the hatch anyway. The airlock blows out, killing him, and the Endurance spins out of control.", False),
-        (ev["explosion"] + 120, "Narration", "Spinning at about 68 RPM and missing two modules, the Endurance falls toward the planet's atmosphere.", True),
+        (ev["explosion"] + 120, "Narration", "Spinning at about 68 RPM and missing three modules, the Endurance falls toward the planet's atmosphere.", True),
         (ev["explosion"] + 330, "Narration", "Cooper rolls his craft to match the spin. Every turn of the Ranger piles on g-forces.", True),
         (ev["spin-dock"], "Narration", "Cooper matches the Endurance's spin, about 68 RPM, and docks.", False),
         (ev["escape"], "Narration", "Thrusters stop the spin, and engines pull the Endurance clear of Mann's planet.", True),
@@ -785,12 +785,13 @@ def build_code(events: list[dict]) -> list[dict]:
             ev["slingshot-start"],
             ix_06.simulate_spin_docking,
             "PD roll-rate synchronization, 68 RPM latch & pullout",
-            '<div class="eq-main">α<sub>cmd</sub> = clip[ k<sub>p</sub>(θ<sub>E</sub> − θ<sub>R</sub>) + k<sub>d</sub>(ω<sub>E</sub> − ω<sub>R</sub>), '
+            '<div class="eq-main">α<sub>cmd</sub> = clip[ k<sub>p</sub>·wrap(θ<sub>E</sub> − θ<sub>R</sub>) + k<sub>d</sub>(ω<sub>E</sub> − ω<sub>R</sub>), '
             '−α<sub>max</sub>, +α<sub>max</sub> ]</div>'
             '<div class="eq-notes">A critically damped PD roll controller (<code>k<sub>p</sub> = 1.35 s⁻²</code>, <code>k<sub>d</sub> = 2.44 s⁻¹</code>, '
-            '<code>α<sub>max</sub> = 1.05 rad/s²</code>) drives phase error from <code>−180°</code> to <code>&lt; 0.01°</code> at the <code>t = 50 s</code> latch.</div>',
-            "Cooper's PD roll thrusters spin the Ranger from 0 to 68.00 RPM, matching phase at t = 35 s (|error| = 0.14°) and latching at "
-            "t = 50 s (|error| = 0.0005°) before despinning and firing the main engines at 1.15 g to pull out of Mann's stratosphere at 34.1 km.",
+            '<code>α<sub>max</sub> = 0.26 rad/s²</code>, approx) drives the phase error, wrapped to ±180° because only the clamp alignment matters, from <code>−180°</code> to <code>&lt; 0.01°</code> at the <code>t = 50 s</code> latch.</div>',
+            "Cooper's roll thrusters spin the Ranger up over about 30 s, briefly overshooting to 72.6 RPM to catch the clamps up; by t = 35 s it "
+            "turns at 68.2 RPM with 1.3° of phase error, and it latches at t = 50 s with none. The docked craft then despin the stack and fire their "
+            "engines at 1.15 g from 34.1 km, bottoming out at 15.6 km before climbing away.",
         ),
         (
             ev["slingshot-start"],
@@ -1491,7 +1492,7 @@ def track_mann(ev: dict) -> dict:
             tele("error_deg", "Docking alignment error", "°", tau_spin, np.abs(err_deg), 1, tau_nd=2),
             tele("alt_km", "Stratosphere altitude", "km", tau_esc, alt_km_esc, 1, tau_nd=2),
         ],
-        note="Mann's planet airlock blowout (68 RPM, 165.5 g at rim), Cooper's PD spin-docking latch, and 1.15 g atmospheric pullout from 34.1 km (ix_06).",
+        note="Mann's planet airlock blowout (68 RPM, 165.5 g at rim), Cooper's PD spin-docking latch, and 1.15 g atmospheric pull-out (engines lit at 34.1 km, lowest point 15.6 km) (ix_06).",
     )
 
 
