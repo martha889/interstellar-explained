@@ -1,0 +1,172 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/*__FONTS__*/
+/*__CSS__*/
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <h1>Interstellar Explained</h1>
+      <span>Cooper's mission, Endurance</span>
+    </div>
+    <div class="clock" aria-live="off">
+      <span class="label lrow">Cooper's clock (proper time τ)<span class="rec" id="rec" aria-hidden="true"><i></i>REC</span></span>
+      <span class="tau" id="tau">0 d 00:00:00</span>
+      <span class="earth-line">Earth time: <b id="earth">0 y 0 mo 0 d</b></span>
+      <span class="mpct"><b id="mpct">0.0%</b> of mission</span>
+    </div>
+    <div class="now">
+      <span class="label" id="phase-step">Phase 1 of 10</span>
+      <span class="phase" id="phase">Launch</span>
+      <span class="event" id="event"></span>
+    </div>
+    <div class="mbar" aria-hidden="true"><i id="mbar"></i></div>
+  </header>
+
+  <main class="stage">
+    <section class="panel traj" aria-label="Trajectory">
+      <div class="panel-head"><h2 id="scene-title">Trajectory</h2><span class="sub" id="scene-frame"></span></div>
+      <div class="canvas-wrap" id="canvas-wrap">
+        <canvas id="scope" role="img" aria-label="Animated trajectory and physics visualization of Cooper's mission"></canvas>
+      </div>
+      <div class="event-strip" id="toast" aria-live="polite"></div>
+      <div class="captions" id="captions" aria-label="Mission captions: paraphrased moments and physics facts"></div>
+    </section>
+
+    <div class="right">
+      <section class="panel clocks-panel" aria-label="Relativistic clocks">
+        <div class="panel-head">
+          <h2>Relativistic clocks</h2>
+          <span class="badge" id="clock-badge">dt/dτ = 1.00×</span>
+        </div>
+        <div class="clocks-body" id="clocks-body">
+          <div class="clock-cards">
+            <div class="clock-card cooper-card">
+              <div class="cc-head">
+                <span class="cc-title">Cooper · Proper time τ</span>
+                <span class="cc-tag">Shipboard</span>
+              </div>
+              <div class="cc-val" id="clock-cooper">0 d 00:00:00</div>
+              <div class="cc-sub" id="clock-cooper-sub">0.00 years elapsed for Cooper</div>
+            </div>
+            <div class="clock-card earth-card" id="earth-card">
+              <div class="cc-head">
+                <span class="cc-title">Earth · Coordinate time t</span>
+                <span class="cc-tag" id="clock-earth-tag">Reference</span>
+              </div>
+              <div class="cc-val" id="clock-earth">0 y 0 mo 0 d</div>
+              <div class="cc-sub" id="clock-earth-sub">Synchronized with Cooper at launch</div>
+            </div>
+          </div>
+
+          <div class="dilation-box" id="dilation-box">
+            <div class="dil-row">
+              <span class="dil-label">Instantaneous time dilation <b>dt/dτ</b></span>
+              <span class="dil-val" id="clock-dil">1.000×</span>
+            </div>
+            <div class="dil-meter" aria-label="Logarithmic time dilation meter from 1 to 100,000">
+              <div class="dil-track">
+                <div class="dil-fill" id="clock-meter-fill"></div>
+                <div class="dil-head" id="clock-meter-head"></div>
+              </div>
+              <div class="dil-ticks" aria-hidden="true">
+                <span>1×</span>
+                <span>10×</span>
+                <span>10²×</span>
+                <span>10³×</span>
+                <span>10⁴×</span>
+                <span>10⁵×</span>
+              </div>
+            </div>
+            <div class="dil-equiv" id="clock-hour-line">1 hour for Cooper = 1 h 0 min on Earth</div>
+          </div>
+
+          <div class="ages-grid" id="ages-grid" aria-label="Crew and family ages">
+            <div class="age-item">
+              <span class="age-who">Murph <i class="age-clock">Earth</i></span>
+              <span class="age-val" id="age-murph">10.0 y</span>
+            </div>
+            <div class="age-item">
+              <span class="age-who">Tom <i class="age-clock">Earth</i></span>
+              <span class="age-val" id="age-tom">15.0 y</span>
+            </div>
+            <div class="age-item">
+              <span class="age-who">Cooper <i class="age-clock">biological · approx</i></span>
+              <span class="age-val" id="age-cooper-bio">35.0 y</span>
+            </div>
+            <div class="age-item">
+              <span class="age-who">Cooper <i class="age-clock">calendar · approx</i></span>
+              <span class="age-val" id="age-cooper-cal">35.0 y</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel code" aria-label="Physics model">
+        <div class="code-head">
+          <div class="row">
+            <span class="label" id="code-mod">common · circular_dilation</span>
+            <div class="tabs" role="tablist" aria-label="Physics view">
+              <button class="tab" role="tab" id="tab-py" aria-label="Show Python source" aria-selected="true">Python</button>
+              <button class="tab" role="tab" id="tab-eq" aria-label="Show governing equation" aria-selected="false">Equation</button>
+            </div>
+          </div>
+          <h2 id="code-title">Kerr circular-orbit time dilation</h2>
+          <span class="file" id="code-file">explained/common.py:87</span>
+          <div class="code-prog" aria-hidden="true"><i id="code-prog"></i></div>
+        </div>
+        <pre class="listing" id="listing" tabindex="0" aria-label="Physics source listing"></pre>
+        <div class="equation-view" id="equation-view" tabindex="0" aria-label="Governing equation" hidden></div>
+        <div class="code-foot">
+          <p id="code-explain"></p>
+          <p class="note">Python excerpts are pulled directly from the physics walkthrough modules in explained/. Equations follow Kip Thorne, The Science of Interstellar (2014).</p>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="transport" role="region" aria-label="Playback controls">
+  <div class="controls">
+    <button class="btn" id="prev" aria-label="Previous event" title="Previous event (Left arrow)"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+    <button class="btn primary" id="play" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 16 16" id="play-icon"><path class="i-play" d="M4 2l10 6-10 6z"/><path class="i-pause" d="M3 2h4v12H3zM9 2h4v12H9z"/></svg><span id="play-text">Play</span></button>
+    <button class="btn" id="next" aria-label="Next event" title="Next event (Right arrow)"><svg viewBox="0 0 16 16"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
+    <div class="speed" role="group" aria-label="Playback speed">
+      <button id="speed-0-5" data-s="0.5" aria-pressed="false" aria-label="Half speed">0.5×</button>
+      <button id="speed-1" data-s="1" aria-pressed="true" aria-label="Normal speed">1×</button>
+      <button id="speed-2" data-s="2" aria-label="Double speed" aria-pressed="false">2×</button>
+      <button id="speed-4" data-s="4" aria-label="Four times speed" aria-pressed="false">4×</button>
+    </div>
+    <select class="jump" id="jump" aria-label="Jump to event"></select>
+    <button class="btn icon" id="theatre" aria-label="Theatre mode" aria-pressed="false" title="Theatre mode (F)"><svg viewBox="0 0 16 16"><path d="M2 2h5v2H4v3H2zM9 2h5v5h-2V4H9zM2 9h2v3h3v2H2zM12 9h2v5H9v-2h3z"/></svg></button>
+    <button class="btn icon" id="help" aria-label="Keyboard shortcuts" aria-expanded="false" aria-controls="shortcuts" title="Keyboard shortcuts (?)">?</button>
+    <span class="ptime" id="ptime">0:00 / 0:00</span>
+  </div>
+  <div class="scrub">
+    <div class="bands" id="bands"></div>
+    <div class="ticks" id="ticks"></div>
+    <div class="played" id="played"></div>
+    <div class="progress" id="progress"></div>
+    <div class="tip" id="scrub-tip" aria-hidden="true"><b></b><span></span></div>
+    <input type="range" id="scrub" min="0" max="1000" step="0.01" value="0" aria-label="Mission timeline">
+    <div class="focusring"></div>
+  </div>
+</div>
+
+<div class="shortcuts" id="shortcuts" role="dialog" aria-label="Keyboard shortcuts">
+  <h3>Keyboard</h3>
+  <dl>
+    <dt><kbd>Space</kbd></dt><dd>Play / pause</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous / next event</dd>
+    <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Speed 0.5× 1× 2× 4×</dd>
+    <dt><kbd>F</kbd></dt><dd>Theatre mode</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Exit theatre / close</dd>
+    <dt><kbd>?</kbd></dt><dd>This help</dd>
+  </dl>
+</div>
+
+<script id="mission-data" type="application/json">__MISSION_DATA__</script>
+<script>
+/*__JS__*/
+</script>
