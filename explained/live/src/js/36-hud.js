@@ -62,7 +62,7 @@
       station: {
         color: "ice",
         series: [
-          { key: "g_cent", label: "HABITAT G", unit: "g", dec: 2 }
+          { key: "g_cent", label: "COOPER FEELS", unit: "g", dec: 2 }
         ]
       }
     };

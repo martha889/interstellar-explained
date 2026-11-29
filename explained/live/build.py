@@ -167,11 +167,11 @@ def build_events() -> list[dict]:
 
     raw = [
         ("launch", t_launch, "Ranger lifts off from the NASA base", "Launch",
-         "Ranger 1 launches atop a multi-stage booster from the underground NASA facility toward low Earth orbit.", False),
+         "The Ranger launches on a multi-stage booster from the hidden NASA base toward low Earth orbit.", False),
         ("orbit", t_orbit, "Earth parking orbit insertion", "Orbit",
-         "Booster cutoff places Ranger 1 in a ~400 km circular low Earth parking orbit.", True),
+         "Booster cutoff places the Ranger in a ~400 km circular low Earth parking orbit.", True),
         ("endurance-dock", t_dock, "Ranger docks with the Endurance", "Dock",
-         "Cooper completes the orbital rendezvous and latches Ranger 1 onto the Endurance ring module.", True),
+         "The Ranger completes its rendezvous and docks with the Endurance.", True),
         ("depart-earth", t_depart_earth, "Endurance leaves Earth orbit", "Depart Earth",
          "The Endurance fires its trans-Saturn injection burn to leave Earth behind.", True),
         ("hypersleep", t_hypersleep, "Crew enters hypersleep", "Hypersleep",
@@ -185,43 +185,43 @@ def build_events() -> list[dict]:
         ("parking", t_parking, "Endurance parks in orbit about 99 r_g out", "Parking orbit",
          "The Endurance establishes a safe parking orbit at ~99.2 r_g where time dilation is only 1.0154×.", True),
         ("miller-depart", t_mil_depart, "Ranger departs for Miller's planet", "Miller depart",
-         "Cooper, Brand, Doyle and CASE undock in Ranger 1 and dive deep into Gargantua's potential well.", True),
+         "Cooper, Brand and Doyle take the Ranger down, deep into Gargantua's gravity well; Romilly stays aboard.", True),
         ("miller-landing", t_mil_landing, "Landing on Miller's water world", "Miller landing",
-         "Ranger 1 touches down in knee-deep water where dt/dtau ≈ 61,362 (one hour equals seven Earth years).", True),
+         "The Ranger touches down in knee-deep water where dt/dtau ≈ 61,362 (one hour equals seven Earth years).", True),
         ("wave1", t_wave1, "First 1.2 km tidal wave strikes", "Tidal wave",
-         "A kilometer-high gravity-driven tidal wave swamps the Ranger's engines, forcing a multi-hour drainage delay.", True),
+         "A wave over a kilometre high, raised by Gargantua's tides, lifts the Ranger and floods its engines.", True),
         ("doyle", t_doyle, "Doyle lost to the wave", "Doyle lost",
-         "Doyle is swept away before the hatch seals; Cooper and Brand wait for the engines to clear water.", True),
+         "Doyle is lost to the wave; Cooper and Brand must wait for the engines to drain.", True),
         ("miller-liftoff", t_mil_liftoff, "Liftoff from Miller's planet", "Miller liftoff",
-         "With the engines purged and the next wave cresting, Ranger 1 blasts off from Miller's ocean.", True),
+         "With the engines drained and the next wave coming, the Ranger lifts off.", True),
         ("redock", t_redock, "Return to Endurance: Romilly 23 years older", "Redock",
-         "Ranger 1 redocks at ~99.2 r_g; 23 years, 4 months, 8 days have passed for Romilly and Earth.", False),
+         "Back at the Endurance (~99.2 r_g): 23 years, 4 months, 8 days have passed on Earth, and Romilly has aged about 23 years.", False),
         ("choose-mann", t_choose_mann, "Fuel for one more planet: Mann's", "Choose Mann",
-         "With twenty-three years of fuel spent keeping the Endurance on station, the crew plots a course to Mann's planet.", True),
+         "Fuel is short: there is enough for one more planet. The crew chooses Mann's over Edmunds'.", True),
         ("mann-arrive", t_mann_arrive, "Arrive at Mann's ice planet", "Mann arrive",
-         "The Endurance reaches Mann's long-period elliptical orbit and sends the Ranger down through frozen ammonia clouds.", True),
+         "The Endurance reaches Mann's planet (orbit illustrative) and the Ranger lands among its frozen clouds.", True),
         ("mann-wake", t_mann_wake, "Dr. Mann revived from hypersleep", "Mann revived",
-         "The crew revives Dr. Mann at his surface pod; he claims a breathable surface awaits below the ice.", True),
+         "The crew wakes Dr. Mann from hypersleep; he says his planet can support life.", True),
         ("betrayal", t_betrayal, "Mann's attack on Cooper; Mann's data is fake", "Betrayal",
          "Mann cracks Cooper's helmet visor on the ice plains and admits he falsified the habitability telemetry.", True),
         ("kipp", t_kipp, "Romilly killed at KIPP", "KIPP blast",
          "Mann's booby-trapped archive in the dismantled robot KIPP detonates, killing Romilly.", True),
-        ("explosion", t_explosion, "Mann's docking attempt blows the Endurance airlock", "Airlock blast",
+        ("explosion", t_explosion, "Mann's docking attempt blows out the Endurance's airlock", "Airlock blast",
          "Mann overrides the imperfect docking interlock; explosive decompression rips the module apart and sets the Endurance spinning at 68 RPM.", True),
         ("spin-dock", t_spin_dock, "Cooper matches the 68 RPM spin and docks", "Spin dock",
          "Cooper uses the Ranger's thrusters to match the Endurance's 68 RPM roll rate and engages the central docking latches.", False),
         ("escape", t_escape, "Pulling the Endurance out of Mann's decaying orbit", "Orbit escape",
-         "Docked at the hub, Cooper and CASE fire the main engines to haul the damaged ring out of the upper stratosphere.", True),
+         "Docked at the hub, the crew uses the engines to pull the damaged Endurance away from Mann's planet.", True),
         ("slingshot-start", t_slingshot_start, "Fall toward Gargantua for the slingshot", "Slingshot start",
          "With insufficient propellant left, Cooper commits the Endurance to a powered gravity-assist dive around Gargantua.", True),
         ("periapsis", t_periapsis, "Slingshot periapsis near Gargantua: 51 years pass on Earth", "Periapsis",
          "Skimming just outside the critical orbit, frame-dragging and intense gravitational redshift cost 51 Earth years.", False),
-        ("tars-detach", t_tars_detach, "TARS detaches in Lander 1", "TARS detach",
-         "After exhausting its fuel at periapsis, TARS jettisons Lander 1 into Gargantua to shed mass for Brand.", True),
-        ("cooper-detach", t_cooper_detach, "Cooper detaches in Ranger 2", "Cooper detach",
-         "Cooper releases Ranger 2 so Newton's third law gives the Endurance the final delta-v to reach Edmunds' planet.", True),
+        ("tars-detach", t_tars_detach, "TARS detaches", "TARS detach",
+         "Its fuel spent in the slingshot, TARS's craft detaches and falls toward Gargantua to gather data, shedding mass for the Endurance.", True),
+        ("cooper-detach", t_cooper_detach, "Cooper detaches", "Cooper detach",
+         "Cooper's craft detaches too: leaving that mass behind gives the Endurance enough Δv to reach Edmunds' planet (Newton's third law).", True),
         ("horizon", t_horizon, "Cooper crosses Gargantua's event horizon", "Horizon",
-         "Ranger 2 breaks up in the tidal shear; Cooper ejects and crosses the outer Kerr horizon r_+ in finite proper time.", True),
+         "Cooper ejects as his craft breaks up, and falls through the horizon r_+ in a finite time by his own clock.", True),
         ("tesseract", t_tesseract, "Inside the tesseract (Earth time undefined)", "Tesseract",
          "Cooper lands inside a four-dimensional hypercube built by bulk beings, where Murph's bedroom timeline is laid out in space.", True),
         ("watch", t_watch, "Quantum data transmitted to Murph through the watch", "Watch Morse",
@@ -229,7 +229,7 @@ def build_events() -> list[dict]:
         ("tesseract-close", t_tesseract_close, "The tesseract collapses", "Tesseract close",
          "With the quantum gravity data sent, the bulk beings fold the four-dimensional lattice closed around Cooper.", True),
         ("rescue", t_rescue, "Found near Saturn by a Cooper Station ranger", "Rescue",
-         "Ejected back through the wormhole near Saturn with minutes of oxygen remaining, Cooper is recovered by patrol craft.", True),
+         "Cooper is found drifting near Saturn, by the wormhole, and taken to Cooper Station.", True),
         ("wake", t_wake, "Wakes on Cooper Station: 124 years old by the calendar", "Cooper Station",
          "Cooper wakes in a hospital room inside the rotating O'Neill habitat Cooper Station, 124 years old by Earth's calendar.", True),
         ("murph", t_murph, "Reunion with an elderly Murph", "Murph reunion",
@@ -644,7 +644,7 @@ def build_code(events: list[dict]) -> list[dict]:
             '<div class="eq-notes">A 3-stage booster (<code>m₀ = 420 t</code>, Stage 1 MECO at <code>150 s</code>, Stage 2 SECO at <code>390 s</code>) '
             'climbs through an exponential atmosphere (<code>H = 7.5 km</code>) under a <code>3.5 g</code> crew throttle cap into a '
             '<code>400 km</code> circular parking orbit at <code>v<sub>circ</sub> = 7,669 m/s</code>.</div>',
-            "Ranger 1 launches from the NASA silo on a 540 s three-stage gravity turn to a 400.0 km circular low Earth orbit, "
+            "The Ranger launches from the NASA base on a 540 s three-stage gravity turn to a 400.0 km circular low Earth orbit, "
             "reaching an orbital insertion speed of 7,668.6 m/s (100.0% of circular velocity) and 1,683 km downrange with a 3.50 g peak load.",
         ),
         (
@@ -802,7 +802,7 @@ def build_code(events: list[dict]) -> list[dict]:
             'Δ(x) = x² − δ(2 − δ), &nbsp; x<sub>+</sub> = √[δ(2 − δ)]</div>'
             '<div class="eq-notes">Using <code>1 − a² = δ(2 − δ) = 2.60×10⁻¹⁴</code>, RK4 integration in <code>x = r − 1</code> carries Cooper across '
             'the outer horizon <code>x<sub>+</sub> = 1.612×10⁻⁷ r<sub>g</sub></code> in finite proper time while shedding 36 t adds <code>+362 m/s</code> for Brand.</div>',
-            "Jettisoning Lander 1 (22 t, TARS) and Ranger 2 (14 t, Cooper) at periapsis yields 2,422.5 m/s of staged delta-v (+362.1 m/s over "
+            "Jettisoning TARS's craft (22 t, approx) and Cooper's (14 t, approx) at periapsis yields 2,422.5 m/s of staged delta-v (+362.1 m/s over "
             "unstaged), while Cooper's radial Kerr geodesic crosses the outer horizon x_+ = 1.612e-7 r_g in 187.2 s of proper time.",
         ),
         (
@@ -814,9 +814,9 @@ def build_code(events: list[dict]) -> list[dict]:
             '<b>R</b> = <b>R</b><sub>zw</sub><b>R</b><sub>yw</sub><b>R</b><sub>xw</sub> ∈ SO(4), &nbsp; '
             '"STAY" = ···  −  ·−  −·−− (39 ITU units)</div>'
             '<div class="eq-notes">Inside the 16-vertex, 32-edge hypercube (where external Earth time <code>t</code> is undefined), '
-            'ITU-R M.1677 Morse timing (dot = 1, dash = 3, gaps = 1/3/7) encodes <code>"STAY"</code> in 39 units (<code>17.55 s</code> at <code>0.45 s/unit</code>).</div>',
+            'ITU-R M.1677 Morse timing (dot = 1, dash = 3, gaps = 1/3/7) encodes <code>"STAY"</code> in 35 units (<code>15.75 s</code> at <code>0.45 s/unit</code>).</div>',
             "Inside the bulk tesseract (16 vertices in {-1,+1}^4, 32 edges of length 2.0 preserved under SO(4) rotations), Cooper transmits "
-            "TARS's quantum data and the 10-pulse, 39-unit ITU Morse sequence 'STAY' (17.55 s at 0.45 s/dot) onto Murph's watch second hand.",
+            "TARS's quantum data and the 10-pulse, 35-unit ITU Morse sequence 'STAY' (15.75 s at 0.45 s/unit) onto Murph's watch second hand.",
         ),
         (
             ev["rescue"],
@@ -968,7 +968,7 @@ def track_launch(ev: dict) -> dict:
             tele("accel_g", "Sensed thrust acceleration", "g", tau_full, acc_full, 2),
             tele("range_m", "Range to Endurance hub", "m", tau_rdv, rng_rdv, 1),
         ],
-        note="Ranger 1 3-stage gravity-turn ascent to a 400 km circular orbit (ix_01) and Clohessy-Wiltshire LVLH docking with the Endurance (approx).",
+        note="Ranger 3-stage gravity-turn ascent to a 400 km circular orbit (ix_01) and Clohessy-Wiltshire LVLH docking with the Endurance (approx).",
     )
 
 
@@ -1727,7 +1727,7 @@ def track_tesseract(ev: dict) -> dict:
         telemetry=[
             tele("signal", "Watch second-hand ITU Morse ('STAY')", "", tau_sig, sig_vals, 0),
         ],
-        note="Inside the 4-D bulk tesseract (16 vertices, 32 edges): Cooper encodes 'STAY' (39 ITU units = 17.55 s) and TARS's quantum data onto Murph's watch (ix_08).",
+        note="Inside the 4-D bulk tesseract (16 vertices, 32 edges): Cooper encodes 'STAY' (35 ITU units = 15.75 s) and TARS's quantum data onto Murph's watch (ix_08).",
     )
 
 
@@ -1787,7 +1787,7 @@ def track_station(ev: dict) -> dict:
         period_s=station_dict["period_s"],
         approx=True,
         telemetry=[
-            tele("g_cent", "Centripetal habitat gravity", "g", taus, g_cent, 2),
+            tele("g_cent", "Gravity Cooper feels", "g", taus, g_cent, 2),
         ],
         note="Cooper wakes aboard Cooper Station (R = 1,600 m, L = 16 km, 0.748 RPM for 1.00 g) at age 124 by Earth's calendar, reunites with Murph, and departs for Edmunds' planet (ix_09).",
     )
