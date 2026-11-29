@@ -84,7 +84,7 @@ PHASES: list[PhaseSpec] = [
         title="Phase 3: Through the Wormhole Near Saturn",
         cooper_time="tau = 2.00 yr (+10 min transit)",
         earth_time="t = 2.00 yr (+10 min transit)",
-        physics="Ellis drainhole metric, null geodesic lensing integral",
+        physics="Ellis metric, light bending, exact lensing tables for the camera",
         summary=(
             "Ellis traversable wormhole embedding geometry, 10-minute proper-time throat transit, "
             "and logarithmic null geodesic deflection lensing across both universes."
@@ -98,7 +98,7 @@ PHASES: list[PhaseSpec] = [
         title="Phase 4: The Gargantua System (Near-Extremal Kerr Black Hole)",
         cooper_time="tau ~ 2.00 yr to 2.02 yr",
         earth_time="t ~ 2.00 yr to 2.02 yr (dt/dtau = 1.0154 parked)",
-        physics="Kerr horizon, photon orbit, ISCO, accretion disk profile",
+        physics="Kerr horizon, photon orbit, ISCO, a Kerr light-ray tracer",
         summary=(
             "1e8 solar-mass Kerr black hole with spin 1 - 1.3e-14; strictly ordered radii; "
             "Miller's orbit just outside prograde ISCO; planetary orbit scales and accretion disk."
@@ -110,12 +110,12 @@ PHASES: list[PhaseSpec] = [
         module_name="ix_05_miller",
         is_intro=False,
         title="Phase 5: Miller's Planet Excursion & Extreme Time Dilation",
-        cooper_time="tau: 4.16 h excursion (3.16 h on surface)",
+        cooper_time="tau: 13.1 d (6.5 d falls each way, 2.4 h on the surface)",
         earth_time="Delta-t: 23 y 4 mo 8 d (dt/dtau = 61,362)",
-        physics="Log-cosine dilation ramp, Newtonian tidal gradient, shallow-water waves",
+        physics="Kerr free fall, slingshots, general-relativistic tides, rocking planet",
         summary=(
-            "Ranger descent and ascent with smooth dilation ramp; solved 3.16 h surface stay matching "
-            "Romilly's 23 y 4 mo 8 d wait; 1.2 km solitary tidal wave train."
+            "6.5-day Kerr free falls each way joined by slingshots (0.08 c, 0.31 c); a 2.4 h surface stay "
+            "solved for Romilly's 23 y 4 mo 8 d; the planet must be 8x Earth's density; rocking raises 1.2 km waves."
         ),
     ),
     PhaseSpec(
@@ -138,12 +138,12 @@ PHASES: list[PhaseSpec] = [
         module_name="ix_07_slingshot",
         is_intro=False,
         title="Phase 7: Gargantua Slingshot, Mass Shedding & Horizon Plunge",
-        cooper_time="tau: 10.50 h pass + 187 s plunge",
+        cooper_time="tau: 42 h fall + 6.7 h skim + 187 s plunge",
         earth_time="Delta-t: 51.00 years (dt/dtau up to 61,362)",
-        physics="Near-horizon Kerr geodesic, Tsiolkovsky mass shedding, horizon plunge",
+        physics="Kerr geodesics joined by slingshots, Tsiolkovsky mass shedding, horizon plunge",
         summary=(
-            "Slingshot trajectory diving near ISCO calibrated to 51.00 Earth years; staging mass jettison "
-            "(TARS and Cooper drop away); Cooper's finite-proper-time plunge across event horizon."
+            "A 42-hour free fall, a slingshot onto the critical orbit, a 6.7 h skim solved for 51 years; "
+            "TARS and Cooper drop away; Cooper's finite-proper-time plunge across the event horizon."
         ),
     ),
     PhaseSpec(

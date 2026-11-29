@@ -7,8 +7,8 @@
   //
   // Gargantua is drawn as a thin accretion disk seen nearly edge-on, lensed over the top and under the
   // bottom of the shadow, with Doppler beaming (the approaching side brighter), which the film's render
-  // left out. The image is an approximation built once per pixel, not a ray trace. Depth follows the
-  // module's smooth-dive model; sizes on screen are not to scale.
+  // left out. Far away the scene uses the ray-traced image (ix_04); close in it uses this approximation,
+  // built once per pixel. Depth follows the module's Kerr orbits; sizes on screen are not to scale.
 
   var s46_disk = null;
   var s46_LOGX0 = Math.log(98.2) / Math.LN10;          // parking orbit, x = r/r_g - 1

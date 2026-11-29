@@ -527,13 +527,15 @@ def build_captions(events: list[dict]) -> list[dict]:
         (ev["parking"], "Narration", "The Endurance parks far from Gargantua, about 99 r_g out, where clocks run only 1.5% slow.", True),
         (ev["parking"] + 1200, "Narration", "The catch: on Miller's planet, deep in Gargantua's gravity, every hour costs seven years on Earth.", False),
         (ev["miller-depart"], "Narration", "Cooper, Brand and Doyle take the Ranger down to Miller's planet; Romilly stays aboard.", False),
-        (ev["miller-depart"] + 900, "Narration", "The Ranger falls deep into Gargantua's gravity, and its clock slows against Earth's.", True),
+        (ev["miller-depart"] + 900, "Narration", "A slingshot drops the Ranger into a six-and-a-half-day free fall toward Gargantua; the deeper it falls, the slower its clock runs against Earth's.", True),
+        (ev["miller-arrive"], "Narration", "At the bottom, a slingshot around a smaller black hole brakes the Ranger onto Miller's orbit (Thorne's idea; approx). The fall alone has cost two years on Earth.", True),
         (ev["miller-landing"], "Narration", "Touchdown in knee-deep water on an ocean world.", False),
         (ev["miller-landing"] + 600, "Narration", "Miller's beacon is found in wreckage: for her, the landing happened only minutes ago.", False),
         (ev["wave1"], "Cooper", "Cooper realizes the mountains on the horizon are a wave, over a kilometre high.", False),
         (ev["doyle"], "Narration", "Doyle is lost to the wave, and water floods the engines.", False),
         (ev["doyle"] + 3600, "Narration", "While the engines drain, years pass on Earth with every hour that goes by here.", True),
         (ev["miller-liftoff"], "Narration", "The Ranger lifts off ahead of the next wave.", True),
+        (ev["miller-leave"], "Narration", "Another slingshot starts the six-and-a-half-day climb back to the Endurance.", True),
         (ev["redock"], "Romilly", "Romilly has waited 23 years, 4 months and 8 days.", False),
         (ev["redock"] + 1800, "Murph", "In 23 years of messages, Murph has grown up: she is now the age Cooper was when he left.", False),
         (ev["choose-mann"], "Narration", "There is fuel for only one more planet. They choose Mann's over Edmunds'.", False),
@@ -550,9 +552,10 @@ def build_captions(events: list[dict]) -> list[dict]:
         (ev["spin-dock"], "Narration", "Cooper matches the Endurance's spin, about 68 RPM, and docks.", False),
         (ev["escape"], "Narration", "Thrusters stop the spin, and engines pull the Endurance clear of Mann's planet.", True),
         (ev["slingshot-start"], "Narration", "Short of fuel, Cooper plans to slingshot around Gargantua, which will cost 51 years on Earth.", False),
-        (ev["periapsis"], "Narration", "At the bottom of the dive, the Earth-time cost piles up by the minute.", False),
+        (ev["periapsis"], "Narration", "After a 42-hour fall, a slingshot puts the Endurance on the critical orbit. Now every hour costs seven years on Earth.", True),
         (ev["tars-detach"], "Narration", "TARS detaches and falls into Gargantua to gather data from the singularity.", False),
         (ev["cooper-detach"], "Cooper", "Cooper drops away too, because to move forward you have to leave something behind (Newton's third law).", False),
+        (ev["brand-climb"], "Narration", "Brand slingshots off the critical orbit toward Edmunds' planet.", True),
         (ev["horizon"], "Narration", "Cooper crosses the event horizon. From here on, Earth time has no meaning for him.", True),
         (ev["tesseract"], "Narration", "Cooper finds himself in a tesseract, looking into Murph's bedroom at many moments at once.", False),
         (ev["watch"], "Narration", "Cooper sends TARS's data to Murph in Morse code, through the second hand of the watch he gave her.", False),
@@ -651,7 +654,12 @@ def build_code(events: list[dict]) -> list[dict]:
     ev = {e["id"]: e["tau"] for e in events}
     end_tau = ev["depart-edmunds"] + 3600.0
 
-    # 16 contiguous entries spanning [0.0, end_tau] across all 10 modules (ix_00..ix_09)
+    mil_ex = ix_05.excursion_profile()
+    tdl = ix_05.tidal_estimate()
+    rw = ix_05.rocking_waves()
+    sp7 = ix_07.slingshot_pass()
+
+    # Contiguous entries spanning [0.0, end_tau]
     raw_steps = [
         (
             0.0,
@@ -707,27 +715,27 @@ def build_code(events: list[dict]) -> list[dict]:
         (
             ev["wormhole-enter"],
             ev["wormhole-exit"],
-            ix_03.deflection_angle,
-            "Ellis wormhole metric & null geodesic lensing",
-            '<div class="eq-main">ds² = −c² dt² + dl² + (ρ² + l²)(dθ² + sin²θ dφ²), &nbsp; '
-            'α(b) = 2 ∫₀<sup>π/2</sup> dψ / √(1 − (ρ/b)² sin²ψ) − π</div>'
-            '<div class="eq-notes">For an Ellis throat of radius <code>ρ = 1,000 m</code> (2 km sphere), light rays with impact parameter '
-            '<code>|b| &lt; ρ</code> pass into the Gargantua galaxy, while rays with <code>|b| → ρ⁺</code> wind around the throat photon sphere.</div>',
-            "Passing through the 1.0 km-radius Ellis wormhole throat (r(l) = sqrt(rho^2 + l^2), z(l) = rho arcsinh(l/rho)), null geodesics "
-            "with b/rho = 1.01 bend by 3.39 rad (194.2°) and rays at b/rho = 1.001 bend by 5.69 rad (326.0°), creating the crystal-sphere lens.",
+            ix_03.sky_direction,
+            "What the camera sees: light rays through the Ellis wormhole",
+            '<div class="eq-main">b = r(l₀) sin θ, &nbsp; Δφ = ∫ b dr / [ √(r² − ρ²) √(r² − b²) ], &nbsp; r(l) = √(ρ² + l²)</div>'
+            '<div class="eq-notes">A ray leaving the camera at angle <code>θ</code> has impact parameter <code>b</code>. If <code>b &lt; ρ</code> it passes '
+            'the throat and ends in the other galaxy; if <code>b &gt; ρ</code> it turns back at <code>r = b</code>. The angle it sweeps, <code>Δφ</code>, '
+            'says which point of which sky the pixel shows. The sphere\'s edge sits at <code>θ = asin(ρ / r(l₀))</code>.</div>',
+            f"Every pixel of the view is one of these rays. The page uses {len(ix_03.LENS_KEYFRAMES_KM) + 1} exact tables, from 15 km out to "
+            "the throat itself: rays just outside the sphere wrap around it, which is why Saturn also appears as a thin bent arc near the rim.",
         ),
         (
             ev["wormhole-exit"],
             ev["parking"],
-            ix_04.gargantua_radii,
-            "Gargantua near-extremal Kerr radii ordering",
-            '<div class="eq-main">a / M = 1 − δ (δ = 1.3×10⁻¹⁴) &nbsp; ⇒ &nbsp; '
-            'r<sub>+</sub> &lt; r<sub>ph</sub> &lt; r<sub>ISCO</sub> &lt; r<sub>Miller</sub> &lt; r<sub>park</sub></div>'
-            '<div class="eq-notes">For <code>M = 10⁸ M<sub>☉</sub></code> (<code>r<sub>g</sub> = GM/c² = 1.477×10¹¹ m ≈ 0.987 AU</code>), '
-            'near-extremal frame dragging compresses the horizon (<code>1.000000161 r<sub>g</sub></code>), ISCO (<code>1.000037309 r<sub>g</sub></code>), '
-            'and Miller\'s orbit (<code>1.000037645 r<sub>g</sub></code>) into a narrow coordinate band.</div>',
-            "Gargantua's 100-million-solar-mass spin (a/M = 1 - 1.3e-14) pulls the prograde ISCO inward to 1.000037309 r_g, allowing "
-            "Miller's planet to orbit stably at 1.000037645 r_g while the Endurance parks safely outside the potential well at 99.21 r_g.",
+            ix_04.trace_rays,
+            "Ray-tracing Gargantua: light paths in the Kerr metric",
+            '<div class="eq-main">2HΣ = Δ p<sub>r</sub>² + p<sub>θ</sub>² − P²/Δ + (L/sin θ − a sin θ)² = 0, &nbsp; P = r² + a² − aL, &nbsp; '
+            'g = 1 / [ u<sup>t</sup> (1 − Ω L) ]</div>'
+            '<div class="eq-notes">Photons are traced backwards from the camera with Hamilton\'s equations. A ray that crosses the thin disk takes '
+            'the disk\'s colour, shifted by <code>g</code> (gravitational redshift plus Doppler) and brightened as <code>g⁴</code>; a ray that falls '
+            'in is black. Traced at <code>a = 0.999</code>: the film\'s <code>1 − 1.3×10⁻¹⁴</code> is numerically intractable.</div>',
+            "This is the image in the scene: the far side of the disk is bent up over the shadow, the near side crosses in front, and the side "
+            "moving toward us is brighter and bluer. The film's render left the Doppler brightening out.",
         ),
         (
             ev["parking"],
@@ -743,27 +751,41 @@ def build_code(events: list[dict]) -> list[dict]:
         ),
         (
             ev["miller-depart"],
+            ev["miller-arrive"],
+            common.free_fall_leg,
+            "Falling to Miller's depth along a Kerr geodesic",
+            '<div class="eq-main">r = r<sub>p</sub> + (r<sub>a</sub> − r<sub>p</sub>) cos²(ψ/2), &nbsp; dτ/dψ = r³ᐟ² / √((1 − E²)(r − r₃)), &nbsp; '
+            'dt/dτ = [E(r² + a²) − 2ay/r] / Δ</div>'
+            '<div class="eq-notes">The free fall from the parking orbit to Miller\'s depth is a true orbit of the spinning black hole. Writing the '
+            'radius with the angle <code>ψ</code> removes the turning points from the integrals; <code>x = r − 1</code> keeps precision near the horizon.</div>',
+            f"The fall takes {mil_ex['transfer']['coast_tau_s'] / DAY:.1f} days of Cooper's time but {mil_ex['coast_earth_s'] / YEAR:.2f} years on Earth: the orbit "
+            f"lingers near its closest point. Leaving the parking orbit needs {mil_ex['transfer']['budget']['dv1_c']:.2f} c and matching Miller's orbit "
+            f"{mil_ex['transfer']['budget']['dv2_c']:.2f} c, shedding {100 * mil_ex['transfer']['budget']['energy_to_shed']:.0f}% of the Ranger's energy; no rocket can do it, so "
+            "we model each change as a slingshot around a smaller black hole, as Thorne suggests (approx).",
+        ),
+        (
+            ev["miller-arrive"],
             ev["wave1"],
             ix_05.excursion_profile,
-            "Miller excursion dilation profile & Romilly's 23-year wait",
-            '<div class="eq-main">Δt<sub>Earth</sub> = ∫<sub>0</sub><sup>τ<sub>redock</sub></sup> (dt / dτ) dτ '
-            '= Δt<sub>desc</sub> + (dt/dτ)<sub>Miller</sub> Δτ<sub>surf</sub> + Δt<sub>asc</sub> = 23 y 4 mo 8 d</div>'
-            '<div class="eq-notes">Across 30-minute log-cosine descent and ascent ramps in <code>ln(dt/dτ)</code>, the surface stay '
-            '<code>Δτ<sub>surf</sub> = 3.16 hours</code> is solved so the total Earth elapsed time equals <code>ROMILLY_WAIT_S = 7.370×10⁸ s</code>.</div>',
-            "As the Ranger descends from 99.21 r_g to Miller's ocean (30 min descent, 3 h 10 min on the surface, 30 min ascent — 4.16 hours "
-            "total proper time), the integrated Earth time reaches exactly 23 years, 4 months, and 8 days (737,035,200 s).",
+            "The excursion's Earth-time budget: Romilly's 23 years",
+            '<div class="eq-main">Δt<sub>Earth</sub> = 2 Δt<sub>fall</sub> + 61,362 × Δτ<sub>orbit + surface</sub> = 23 y 4 mo 8 d</div>'
+            '<div class="eq-notes">The surface stay is the one unknown; it is solved so the whole excursion costs exactly Romilly\'s wait.</div>',
+            f"Two falls cost {2 * mil_ex['coast_earth_s'] / YEAR:.2f} years between them, so the crew can spend only "
+            f"{mil_ex['surface_tau_s'] / 3600:.1f} hours on the surface before 23 years, 4 months and 8 days have passed on Earth.",
         ),
         (
             ev["wave1"],
             ev["redock"],
-            ix_05.wave_profile,
-            "Kilometre-high solitary tidal waves on Miller's ocean",
-            '<div class="eq-main">h(x, τ) = h₀ + (H<sub>peak</sub> − h₀) sech²[ (x − c τ) / L<sub>w</sub> ], &nbsp; '
-            'c = √(g<sub>Miller</sub> H<sub>peak</sub>) ≈ 123.7 m/s</div>'
-            '<div class="eq-notes">Under Miller\'s <code>1.30 g</code> surface gravity (<code>12.75 m/s²</code>), Gargantua\'s tidal gradient '
-            '<code>2GM/r³ = 8.24×10⁻⁶ s⁻²</code> drives <code>1,200 m</code> solitary wave walls travelling at <code>123.7 m/s</code> (<code>445 km/h</code>).</div>',
-            "Gargantua's tidal acceleration across Miller's compact 1,250 km radius reaches 10.30 m/s² (80.8% of the planet's 12.75 m/s² "
-            "surface gravity), driving 1.2 km solitary tidal waves every 2.40 hours of local time at a shallow-water speed of 123.7 m/s.",
+            ix_05.rocking_waves,
+            "Gargantua's tides and the rocking planet",
+            '<div class="eq-main">stretch = (M/r³)(2 + 3K/r²), &nbsp; K = (L − aE)², &nbsp; ω<sub>rock</sub>² = (squeeze + stretch)(B − A)/C, &nbsp; '
+            'H = bulge × ε</div>'
+            '<div class="eq-notes">The general-relativistic tidal field of a circular Kerr orbit (Marck 1983). A tidally locked planet rocks about '
+            'its locked orientation; rocking by <code>ε</code> shifts its tidal bulge and moves water height by up to bulge × ε.</div>',
+            f"The tidal stretch here is {tdl['tidal_gradient_s2']:.2e} s⁻²: to hold together the planet needs a density of at least "
+            f"{tdl['min_density_kg_m3'] / 1e3:.0f} g/cm³, {tdl['min_density_vs_earth']:.0f} times Earth's, which the film doesn't address. Its tidal bulge is "
+            f"{tdl['equilibrium_bulge_m'] / 1e3:.0f} km high, so rocking by just {rw['rocking_amplitude_deg']:.2f}° raises 1.2 km waves, "
+            f"one every {rw['interval_s'] / 60:.0f} minutes (approx).",
         ),
         (
             ev["redock"],
@@ -805,13 +827,13 @@ def build_code(events: list[dict]) -> list[dict]:
             ev["slingshot-start"],
             ev["cooper-detach"],
             ix_07.slingshot_pass,
-            "Gargantua powered slingshot dive (51-year Earth cost)",
-            '<div class="eq-main">x(τ) = r(τ)/r<sub>g</sub> − 1, &nbsp; '
-            'Δt<sub>net</sub> = ∫ [ u<sup>t</sup>(1 + x(τ)) − u<sup>t</sup><sub>park</sub> ] dτ = 51.00 years</div>'
-            '<div class="eq-notes">Working directly in the precision offset <code>x = r/r<sub>g</sub> − 1</code> down to '
-            '<code>x<sub>p</sub> = 3.76×10⁻⁵</code> avoids floating-point cancellation near <code>r = 1</code> and solves for the 51-year Earth cost.</div>',
-            "Skimming Gargantua at x_p = r/r_g - 1 = 3.76e-5 (dt/dtau = 61,362, just above the prograde ISCO at x = 3.73e-5), the 10.5-hour "
-            "powered slingshot pass costs 51.000000 net Earth years above the parking baseline while bending the trajectory by 297°.",
+            "The slingshot: free fall, a skim of the critical orbit, the climb out",
+            '<div class="eq-main">Δt<sub>net</sub> = Δt<sub>dive</sub> + 61,362 × Δτ<sub>skim</sub> + Δt<sub>climb</sub> − 1.0154 × Δτ<sub>total</sub> = 51 years</div>'
+            '<div class="eq-notes">Lingering where one hour costs seven years means riding the circular orbit there: a free fall only grazes that '
+            'depth for moments. The skim is the one unknown, solved for the film\'s 51 years.</div>',
+            f"A {sp7['dive_tau_s'] / 3600:.0f}-hour free fall (Kerr geodesic) brings the Endurance down; a slingshot sheds {sp7['dv_match_c']:.2f} c "
+            f"({100 * sp7['energy_to_shed']:.0f}% of its energy) to put it on the critical orbit; it skims for {sp7['skim_tau_s'] / 3600:.1f} hours. "
+            f"Brand leaves on a {sp7['dv_climb_c']:.2f} c slingshot; the engines and the shed mass add only 1.7 km/s.",
         ),
         (
             ev["cooper-detach"],

@@ -38,8 +38,8 @@ Jump to a moment: [Launch](https://martha889.github.io/interstellar-explained/#l
 - relativistic clocks
 - the Ranger launch and Clohessy–Wiltshire docking
 - a Lambert transfer to Saturn
-- the Ellis wormhole and its lensing
-- Gargantua's Kerr geometry
+- the Ellis wormhole and exactly what you'd see through it
+- Gargantua's Kerr geometry, and a light-ray tracer for its image
 - Miller's planet
 - Mann's planet and the spin docking
 - the slingshot and Cooper's plunge
@@ -57,11 +57,17 @@ Gargantua follows Kip Thorne's *The Science of Interstellar*: 100 million solar 
 | Miller's orbit | 1.0000376 r_g | Just outside the innermost stable orbit (1.0000373 r_g) |
 | Time dilation on Miller's planet | 61,362 | One hour there equals seven years on Earth |
 | Miller's orbital period | 1.72 h | Thorne gives 1.7 h |
-| Ranger's stay on Miller's planet | 3 h 9 min | Makes the excursion cost exactly Romilly's 23 years, 4 months, 8 days |
 | Endurance's parking orbit | about 99 r_g | Clocks there run 1.5% slow |
-| Slingshot | — | Solved to cost exactly 51 years on Earth |
+| Ranger's fall to Miller's depth | 6.5 days each way | A real orbit of the spinning black hole; each fall costs 2 years on Earth |
+| Braking onto Miller's orbit | 0.31 c | Sheds 42% of the Ranger's energy; no rocket can, so it's a slingshot around a smaller black hole, as Thorne suggests |
+| Ranger's stay on Miller's planet | 2 h 25 min | Makes the excursion cost exactly Romilly's 23 years, 4 months, 8 days |
+| Miller's planet's density | at least 44 g/cm³ | 8 times Earth's, or Gargantua's tides would pull it apart; the film doesn't address this |
+| The waves | 1.2 km, every ~100 min | Thorne's rocking planet: its 172 km tidal bulge shifts as it rocks by 0.4° |
+| Slingshot | 42 h fall, 6.7 h skim | Riding the critical orbit for 6.7 hours makes the whole pass cost exactly 51 years |
 | Cooper's age at launch | about 46 | Implied by his age of 124 on Cooper Station |
 | Murph's age at the reunion | about 88 | Same calculation |
+
+Gargantua's image is ray-traced in Python (at spin 0.999; the near-maximum spin can't be traced numerically), and the wormhole view comes from exact light-bending tables for the Ellis wormhole.
 
 Every number the film doesn't state is marked *approx* in the code and in the viewer.
 
